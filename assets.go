@@ -14,6 +14,11 @@ var SkillsJSON []byte
 //go:embed migrations/*.sql
 var Migrations embed.FS
 
+// Seeds holds curated application seed data (taxonomy extensions, demo goals).
+//
+//go:embed seeds/*.json
+var Seeds embed.FS
+
 // Static holds CSS, JavaScript and other browser assets.
 //
 //go:embed web/static

@@ -67,6 +67,18 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** filled in after commit
 - **Looking back:** —
 
+### D3. Taxonomy parents stay categories; prerequisites are a separate curated edge set
+
+- **When:** day 1
+- **Area:** data, skill graph
+- **Context:** `skills.json` only has `parent_id`, which the kit describes as a taxonomy category (e.g. PostgreSQL → SQL, but also Kotlin → Android). Gap analysis and roadmap ordering need "learn X before Y", and the demo goals need a few skills the taxonomy lacks (Go testing, LLM tool calling).
+- **Options considered:** (a) treat `parent_id` as prerequisite; (b) ask the LLM to infer prerequisites at runtime; (c) keep `parent_id` as category and add a curated, versioned `seeds/taxonomy.json` with prerequisite edges and a few clearly marked extension skills.
+- **Choice:** (c). Official rows are imported unchanged with `source='official'`; extensions use IDs ≥ 10000 and `source='extension'`. A pure-Go `skills.Graph` validates the whole set (duplicate IDs/names, unknown parents, self-references, parent and prerequisite cycles) before any write, and the import is one transaction.
+- **Why:** (a) gives wrong orderings (Kotlin is not "after Android"); (b) makes the deterministic core non-deterministic. Trade-off: the prerequisite set is hand-curated and partial, which the UI states openly.
+- **Agent's role:** the agent checked `skills.json` for duplicates and dangling parents (none found), proposed separating category from prerequisite, and drafted the edge list.
+- **Commits:** filled in after commit
+- **Looking back:** —
+
 ---
 
 ### Example
