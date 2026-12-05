@@ -79,6 +79,30 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** filled in after commit
 - **Looking back:** —
 
+### D4. Cookie-bound anonymous profiles instead of accounts; every query is owner-scoped
+
+- **When:** day 1
+- **Area:** architecture, security
+- **Context:** the app is multi-user by nature (profiles, roadmaps, chat), but sign-up adds nothing to the five capabilities and a demo must start in one click.
+- **Options considered:** (a) single hard-coded user; (b) email/password or OAuth accounts; (c) a server-created profile bound to an HMAC-signed, HttpOnly cookie.
+- **Choice:** (c). "Start demo" creates a synthetic profile; "Create profile" makes an empty one. Every store method takes the `userID` from the verified cookie and filters by it; IDs in URLs are never trusted alone.
+- **Why:** real per-user isolation with ownership checks a reviewer can test, and no credentials to store. Trade-off: losing the cookie means losing access to the profile; no cross-device login.
+- **Agent's role:** the agent proposed (c) as a hackathon-sized middle ground and wrote ownership tests (user B cannot read or modify user A's goal/step).
+- **Commits:** filled in after commit
+- **Looking back:** —
+
+### D5. Deterministic gap analysis with implied prerequisite gaps; goals are editable copies of templates
+
+- **When:** day 1
+- **Area:** domain logic
+- **Context:** gap analysis must start from the skill graph, be explainable, and react instantly when the user adds or removes goal requirements.
+- **Options considered:** (a) LLM decides what's missing; (b) compare explicit requirements only; (c) explicit requirement diff plus "implied" gaps for unmet transitive prerequisites (target: Basic), all pure Go.
+- **Choice:** (c), as a pure function `gaps.Analyze(graph, userLevels, requirements)`. Demo goals (AI Engineer, Go Backend, Full-Stack Go, AI Agent Engineer) are read-only templates in `seeds/goals.json`; choosing one copies it into a user-owned goal whose requirements can be edited.
+- **Why:** deterministic, unit-testable, and gives the LLM verified facts to explain rather than invent. Copying templates means edits never leak between users. Trade-off: template requirements are my own curated, transparent definitions, not an industry standard, and the UI says so.
+- **Agent's role:** the agent proposed the implied-prerequisite rule and the coverage metric (Σ min(current,target) / Σ target over explicit requirements).
+- **Commits:** filled in after commit
+- **Looking back:** —
+
 ---
 
 ### Example
