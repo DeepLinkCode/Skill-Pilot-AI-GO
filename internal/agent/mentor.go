@@ -97,6 +97,9 @@ func NewMentor(pool *pgxpool.Pool, tools *Registry, cb *ContextBuilder, provider
 	return &Mentor{pool: pool, tools: tools, context: cb, provider: provider, cfg: cfg, log: log}
 }
 
+// Tools returns the mentor's tool registry.
+func (m *Mentor) Tools() *Registry { return m.tools }
+
 const systemPrompt = `You are SkillPilot Mentor, an engineering learning coach inside the SkillPilot app.
 Facts about the learner (profile, goal, gaps, roadmap) come ONLY from the context block and tool results. Never invent skills, levels, experience or progress.
 Use tools to read or change state:

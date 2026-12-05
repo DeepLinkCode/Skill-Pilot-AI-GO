@@ -1,6 +1,22 @@
 package web
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestToastHeaderIsASCII(t *testing.T) {
+	h := toastHeader("Docker saved — gaps recalculated 🎉", "info")
+	for _, r := range h {
+		if r > 127 {
+			t.Fatalf("non-ASCII in header: %q", h)
+		}
+	}
+	var v map[string]map[string]string
+	if err := json.Unmarshal([]byte(h), &v); err != nil || v["toast"]["msg"] != "Docker saved — gaps recalculated 🎉" {
+		t.Fatalf("round trip failed: %v %v", v, err)
+	}
+}
 
 func TestSessionSignatureRoundTripAndTamper(t *testing.T) {
 	s := sessions{secret: []byte("0123456789abcdef0123456789abcdef")}

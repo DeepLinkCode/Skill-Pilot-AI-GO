@@ -19,6 +19,9 @@ var transitions = map[Status][]Status{
 	Completed:  {InProgress}, // reopen
 }
 
+// Allowed returns the statuses reachable from s, in display order.
+func Allowed(s Status) []Status { return transitions[s] }
+
 // CheckTransition validates moving a step from one status to another.
 // prereqsDone reports whether every in-path prerequisite is completed or skipped.
 func CheckTransition(from, to Status, prereqsDone bool) error {

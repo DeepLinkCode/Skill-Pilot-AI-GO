@@ -1,0 +1,302 @@
+package web_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"skillpilot/internal/app"
+	"skillpilot/internal/bootstrap"
+	"skillpilot/internal/config"
+	"skillpilot/internal/llm"
+	"skillpilot/internal/testdb"
+	"skillpilot/internal/web"
+
+	"io/fs"
+	skillpilot "skillpilot"
+)
+
+type client struct {
+	t   *testing.T
+	srv *httptest.Server
+	c   *http.Client
+}
+
+func newServer(t *testing.T, provider llm.Provider) (*httptest.Server, *app.App) {
+	t.Helper()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	g, err := bootstrap.ReferenceData(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadFrom(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.LLM.Timeout = 2 * time.Second
+	a := app.New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, g, provider)
+	static, _ := fs.Sub(skillpilot.Static, "web/static")
+	srv := httptest.NewServer(web.New(a, static, false).Routes())
+	t.Cleanup(srv.Close)
+	return srv, a
+}
+
+func newClient(t *testing.T, srv *httptest.Server) *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{t: t, srv: srv, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
+func (c *client) do(method, path string, form url.Values, htmx bool) (*http.Response, string) {
+	c.t.Helper()
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, _ := http.NewRequest(method, c.srv.URL+path, body)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if htmx {
+		req.Header.Set("HX-Request", "true")
+	}
+	res, err := c.c.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res, string(b)
+}
+
+func (c *client) get(path string) (*http.Response, string) {
+	return c.do(http.MethodGet, path, nil, false)
+}
+func (c *client) post(path string, form url.Values) (*http.Response, string) {
+	return c.do(http.MethodPost, path, form, true)
+}
+
+func expect(t *testing.T, res *http.Response, body string, code int, contains ...string) {
+	t.Helper()
+	if res.StatusCode != code {
+		t.Fatalf("%s %s: status %d, want %d\n%s", res.Request.Method, res.Request.URL.Path, res.StatusCode, code, truncate(body))
+	}
+	for _, s := range contains {
+		if !strings.Contains(body, s) {
+			t.Fatalf("%s %s: body missing %q\n%s", res.Request.Method, res.Request.URL.Path, s, truncate(body))
+		}
+	}
+}
+
+func truncate(s string) string {
+	if len(s) > 1500 {
+		return s[:1500] + "…"
+	}
+	return s
+}
+
+var stepIDRe = regexp.MustCompile(`id="step-(\d+)"`)
+
+func TestHealthAndLanding(t *testing.T) {
+	srv, _ := newServer(t, llm.Disabled{})
+	c := newClient(t, srv)
+	res, body := c.get("/healthz")
+	expect(t, res, body, 200, `"database":"ok"`)
+	res, body = c.get("/")
+	expect(t, res, body, 200, "Open the demo profile")
+	res, _ = c.get("/roadmap")
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("unauthenticated page must redirect, got %d", res.StatusCode)
+	}
+	res, body = c.get("/api/v1/gaps")
+	expect(t, res, body, 401)
+}
+
+// TestDemoJourney walks the full five-capability demo through HTTP.
+func TestDemoJourney(t *testing.T) {
+	srv, _ := newServer(t, llm.Disabled{})
+	c := newClient(t, srv)
+
+	// 1. Skill profile.
+	res, _ := c.do(http.MethodPost, "/demo", url.Values{}, false)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("demo: %d", res.StatusCode)
+	}
+	res, body := c.get("/")
+	expect(t, res, body, 200, "Alex Rivera", "Go Backend Engineer", "coverage")
+	res, body = c.get("/skills")
+	expect(t, res, body, 200, "Laravel", "self-reported")
+	res, body = c.post("/skills", url.Values{"skill_name": {"Kubernetes"}, "proficiency": {"2"}, "years": {"1"}})
+	expect(t, res, body, 200, "Kubernetes")
+	if !strings.Contains(res.Header.Get("HX-Trigger"), "toast") {
+		t.Fatal("expected toast trigger")
+	}
+	res, body = c.post("/skills", url.Values{"skill_name": {"Not A Skill"}, "proficiency": {"2"}})
+	expect(t, res, body, 422)
+	res, body = c.post("/skills/88/delete", url.Values{})
+	expect(t, res, body, 200)
+	res, body = c.post("/profile", url.Values{"display_name": {""}})
+	expect(t, res, body, 422, "field-error")
+
+	// 2. Gap analysis, and editing requirements recalculates.
+	res, body = c.get("/intel")
+	expect(t, res, body, 200, "Gap summary", "Skill dependency map", "prerequisite")
+	res, body = c.get("/api/v1/gaps")
+	expect(t, res, body, 200, `"coverage_pct"`)
+	var before struct {
+		CoveragePct int `json:"coverage_pct"`
+	}
+	_ = json.Unmarshal([]byte(body), &before)
+	goalID := regexp.MustCompile(`/goals/(\d+)/requirements`).FindStringSubmatch(mustGet(c, "/intel"))[1]
+	res, body = c.post("/goals/"+goalID+"/requirements", url.Values{"skill_name": {"Kubernetes"}, "target_level": {"3"}})
+	expect(t, res, body, 200, "Kubernetes")
+	_, body = c.get("/api/v1/gaps")
+	var after struct {
+		CoveragePct int `json:"coverage_pct"`
+	}
+	_ = json.Unmarshal([]byte(body), &after)
+	if after.CoveragePct >= before.CoveragePct {
+		t.Fatalf("adding a missing requirement must lower coverage: %d → %d", before.CoveragePct, after.CoveragePct)
+	}
+	res, body = c.post("/goals/"+goalID+"/requirements/88/delete", url.Values{})
+	expect(t, res, body, 200)
+
+	// 3. Learning path.
+	res, body = c.post("/roadmap/build", url.Values{})
+	expect(t, res, body, 200, "Version 1", "Next recommended step")
+	ids := stepIDRe.FindAllStringSubmatch(body, -1)
+	if len(ids) < 3 {
+		t.Fatalf("expected several steps, got %d", len(ids))
+	}
+	first := ids[0][1]
+
+	// 4. Progress check: complete a step, see the next recommendation; duplicate is a no-op.
+	res, body = c.post("/steps/"+first+"/status", url.Values{"status": {"completed"}, "expected": {"not_started"}})
+	expect(t, res, body, 200)
+	if !strings.Contains(res.Header.Get("HX-Trigger"), "Next:") {
+		t.Fatalf("completion toast must name the next step: %s", res.Header.Get("HX-Trigger"))
+	}
+	res, body = c.post("/steps/"+first+"/status", url.Values{"status": {"completed"}, "expected": {"not_started"}})
+	expect(t, res, body, 409)
+	res, body = c.post("/steps/"+first+"/status", url.Values{"status": {"completed"}})
+	expect(t, res, body, 200)
+	if !strings.Contains(res.Header.Get("HX-Trigger"), "No change") {
+		t.Fatal("repeat completion must be reported as no change")
+	}
+	res, body = c.post("/steps/"+first+"/accept-level", url.Values{})
+	expect(t, res, body, 200)
+	res, body = c.post("/steps/"+ids[1][1]+"/submit", url.Values{"content": {"package main\n\nfunc main() { if err != nil { return } }\n// I chose this because it is simple; next I would add tests."}})
+	expect(t, res, body, 200, "Heuristic rubric check", "/100")
+	res, body = c.get("/progress")
+	expect(t, res, body, 200, "Assessment history", "Roadmap versions", "Completed")
+
+	// 5. Agent feature in fallback mode, with tools.
+	res, body = c.post("/mentor", url.Values{"message": {"Give me a coding challenge"}})
+	expect(t, res, body, 200, "Challenge for", "Fallback", "get_progress")
+	res, body = c.post("/mentor", url.Values{"message": {""}})
+	expect(t, res, body, 422)
+
+	// Goal change → adaptive replan keeps history.
+	res, body = c.post("/goals/activate", url.Values{"template": {"ai-agent-engineer"}})
+	expect(t, res, body, 200, "AI Agent Engineer", "Replan roadmap")
+	res, body = c.post("/roadmap/build", url.Values{"reason": {"goal changed"}})
+	expect(t, res, body, 200, "Version 2", "What changed in this version")
+	res, body = c.get("/api/v1/roadmap")
+	expect(t, res, body, 200, `"version":2`)
+
+	// Simulated outage toggles the badge and mentor stays functional.
+	res, body = c.post("/settings/simulate", url.Values{"on": {"true"}})
+	expect(t, res, body, 200, "AI outage simulated")
+	res, body = c.post("/mentor", url.Values{"message": {"What should I do next?"}})
+	expect(t, res, body, 200, "Fallback", "unavailable")
+}
+
+func mustGet(c *client, path string) string {
+	_, body := c.get(path)
+	return body
+}
+
+func TestOwnershipAcrossSessions(t *testing.T) {
+	srv, _ := newServer(t, llm.Disabled{})
+	alice, bob := newClient(t, srv), newClient(t, srv)
+	alice.do(http.MethodPost, "/demo", url.Values{}, false)
+	bob.do(http.MethodPost, "/demo", url.Values{}, false)
+	_, body := alice.post("/roadmap/build", url.Values{})
+	aliceStep := stepIDRe.FindStringSubmatch(body)[1]
+	aliceGoal := regexp.MustCompile(`/goals/(\d+)/requirements`).FindStringSubmatch(mustGet(alice, "/intel"))[1]
+
+	res, body := bob.post("/steps/"+aliceStep+"/status", url.Values{"status": {"skipped"}})
+	expect(t, res, body, 404)
+	res, body = bob.post("/steps/"+aliceStep+"/submit", url.Values{"content": {"x"}})
+	expect(t, res, body, 404)
+	res, body = bob.post("/goals/"+aliceGoal+"/requirements", url.Values{"skill_id": {"13"}, "target_level": {"5"}})
+	expect(t, res, body, 404)
+	res, body = bob.post("/goals/switch", url.Values{"goal_id": {aliceGoal}})
+	expect(t, res, body, 404)
+}
+
+func TestTamperedCookieAndCrossOrigin(t *testing.T) {
+	srv, _ := newServer(t, llm.Disabled{})
+	c := newClient(t, srv)
+	u, _ := url.Parse(srv.URL)
+	c.c.Jar.SetCookies(u, []*http.Cookie{{Name: "sp_session", Value: "1.forged"}})
+	res, _ := c.get("/skills")
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("forged cookie must not authenticate, got %d", res.StatusCode)
+	}
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/demo", nil)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	res, err := c.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site POST must be rejected, got %d", res.StatusCode)
+	}
+}
+
+func TestMentorAPIWithScriptedLLM(t *testing.T) {
+	p := &llm.Scripted{Steps: []llm.Step{
+		{Response: llm.Response{Model: "scripted", ToolCalls: []llm.ToolCall{{ID: "1", Name: "analyze_skill_gaps", Arguments: json.RawMessage(`{}`)}}}},
+		{Response: llm.Response{Content: "You are missing Go Web Services."}},
+	}}
+	srv, _ := newServer(t, p)
+	c := newClient(t, srv)
+	c.do(http.MethodPost, "/demo", url.Values{}, false)
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/mentor", strings.NewReader(`{"message":"what am I missing?"}`))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out struct {
+		Mode      string `json:"mode"`
+		Content   string `json:"content"`
+		ToolCalls []struct {
+			Name string `json:"name"`
+			OK   bool   `json:"ok"`
+		} `json:"tool_calls"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	if res.StatusCode != 200 || out.Mode != "llm" || len(out.ToolCalls) != 1 || !out.ToolCalls[0].OK {
+		t.Fatalf("unexpected: %d %+v", res.StatusCode, out)
+	}
+
+	req, _ = http.NewRequest(http.MethodPost, srv.URL+"/api/v1/mentor", strings.NewReader(`{"msg":1}`))
+	res, _ = c.c.Do(req)
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("malformed JSON must be 422, got %d", res.StatusCode)
+	}
+}

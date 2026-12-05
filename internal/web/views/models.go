@@ -1,0 +1,92 @@
+package views
+
+import (
+	"skillpilot/internal/agent"
+	"skillpilot/internal/assignments"
+	"skillpilot/internal/gaps"
+	"skillpilot/internal/goals"
+	"skillpilot/internal/profile"
+	"skillpilot/internal/roadmap"
+	"skillpilot/internal/skills"
+)
+
+// OverviewData feeds the overview page.
+type OverviewData struct {
+	Profile  profile.Profile
+	Skills   []profile.UserSkill
+	Goal     *goals.Goal
+	Gaps     gaps.Result
+	Path     *roadmap.Path
+	Stale    bool
+	Messages []agent.Message
+	Events   []roadmap.Event
+}
+
+// SkillsData feeds the My Skills page.
+type SkillsData struct {
+	Profile profile.Profile
+	Skills  []profile.UserSkill
+	Graph   *skills.Graph
+	Errors  map[string]string
+}
+
+// IntelData feeds the Skill Intelligence page.
+type IntelData struct {
+	Goal      *goals.Goal
+	Goals     []goals.Goal
+	Templates []goals.Goal
+	Gaps      gaps.Result
+	Graph     *skills.Graph
+	HasPath   bool
+	Stale     bool
+	Error     string
+}
+
+// RoadmapData feeds the roadmap page.
+type RoadmapData struct {
+	Path    *roadmap.Path
+	Goal    *goals.Goal
+	Stale   bool
+	Graph   *skills.Graph
+	Evals   map[int64]assignments.Evaluation
+	Levels  map[int]skills.Level
+	Error   string
+	History []roadmap.Path
+}
+
+// StepData feeds a single step card.
+type StepData struct {
+	Path   roadmap.Path
+	Step   roadmap.Step
+	Graph  *skills.Graph
+	Eval   *assignments.Evaluation
+	Level  skills.Level
+	Error  string
+	IsNext bool
+	Open   bool
+}
+
+// MentorData feeds the AI Mentor page.
+type MentorData struct {
+	Messages []agent.Message
+	Next     *roadmap.Step
+	AI       AIStatus
+}
+
+// ProgressData feeds the progress page.
+type ProgressData struct {
+	Path    *roadmap.Path
+	Events  []roadmap.Event
+	Evals   []assignments.Evaluation
+	History []roadmap.Path
+	Steps   map[int64]string
+}
+
+// SettingsData feeds the settings page.
+type SettingsData struct {
+	Profile profile.Profile
+	AI      AIStatus
+	Stats   agent.RunStats
+	Errors  map[string]string
+	Config  map[string]string
+}

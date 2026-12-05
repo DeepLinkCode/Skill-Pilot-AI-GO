@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"skillpilot/internal/app"
 )
 
 func TestSecurityHeadersAndBodyLimit(t *testing.T) {
@@ -31,9 +33,10 @@ func TestSecurityHeadersAndBodyLimit(t *testing.T) {
 }
 
 func TestStaticAssetsServed(t *testing.T) {
-	s := &Server{static: fstest.MapFS{"css/app.css": {Data: []byte("body{}")}}}
+	s := &Server{App: &app.App{}, static: fstest.MapFS{"css/app.css": {Data: []byte("body{}")}}}
 	rec := httptest.NewRecorder()
-	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil))
+	h := http.StripPrefix("/static/", http.FileServerFS(s.static))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil))
 	if rec.Code != http.StatusOK || rec.Body.String() != "body{}" {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
 	}

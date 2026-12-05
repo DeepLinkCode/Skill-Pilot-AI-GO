@@ -13,6 +13,8 @@ import (
 	"time"
 
 	skillpilot "skillpilot"
+	"skillpilot/internal/app"
+	"skillpilot/internal/bootstrap"
 	"skillpilot/internal/config"
 	"skillpilot/internal/database"
 	"skillpilot/internal/web"
@@ -34,11 +36,14 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if cfg.EphemeralSecret {
+		logger.Warn("SESSION_SECRET not set; using a random secret (sessions reset on restart)")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	startCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	startCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	pool, err := database.Connect(startCtx, cfg.DatabaseURL)
 	if err != nil {
@@ -53,19 +58,28 @@ func run(logger *slog.Logger) error {
 	if len(applied) > 0 {
 		logger.Info("migrations applied", "files", applied)
 	}
+	graph, err := bootstrap.ReferenceData(startCtx, pool)
+	if err != nil {
+		return err
+	}
+	logger.Info("reference data ready", "skills", graph.Len())
+
+	provider := app.ProviderFromConfig(cfg.LLM)
+	logger.Info("llm provider", "name", provider.Name(), "enabled", cfg.LLM.Enabled())
+	application := app.New(cfg, logger, pool, graph, provider)
 
 	static, err := fs.Sub(skillpilot.Static, "web/static")
 	if err != nil {
 		return err
 	}
-	srv := web.New(web.Deps{Logger: logger, Pool: pool, Static: static})
+	srv := web.New(application, static, os.Getenv("COOKIE_SECURE") == "true")
 
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           srv.Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      90 * time.Second,
+		WriteTimeout:      cfg.LLM.Timeout*4 + 30*time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 

@@ -1,0 +1,244 @@
+package views
+
+import "skillpilot/internal/gaps"
+import "skillpilot/internal/goals"
+import "skillpilot/internal/skills"
+
+templ IntelPage(c Chrome, d IntelData) {
+	@Layout(c) {
+		@PageHead("Skill Intelligence", "Deterministic gap analysis on the skill graph. The AI only explains these results; it never computes them.")
+		<section class="grid g2 wide-left">
+			<div class="stack">
+				@GoalCard(d)
+				if d.Goal != nil {
+					@GapPanel(d)
+				}
+			</div>
+			<div class="stack">
+				<article class="card">
+					<h2 class="card-title">Change goal</h2>
+					<form method="post" action="/goals/activate" hx-post="/goals/activate" hx-target="#main" hx-select="#main" hx-swap="outerHTML" class="form">
+						<label>
+							Start from a template
+							<select name="template">
+								for _, t := range d.Templates {
+									<option value={ t.TemplateKey }>{ goalOptionTitle(t) }</option>
+								}
+							</select>
+						</label>
+						<button class="btn" type="submit">Use template</button>
+					</form>
+					if len(d.Goals) > 1 {
+						<form method="post" action="/goals/switch" hx-post="/goals/switch" hx-target="#main" hx-select="#main" hx-swap="outerHTML" class="form">
+							<label>
+								Or switch to one of your goals
+								<select name="goal_id">
+									for _, g := range d.Goals {
+										<option value={ i64(g.ID) } selected?={ d.Goal != nil && g.ID == d.Goal.ID }>{ g.Title }</option>
+									}
+								</select>
+							</label>
+							<button class="btn ghost" type="submit">Switch</button>
+						</form>
+					}
+					<details>
+						<summary>Create a custom goal</summary>
+						<form method="post" action="/goals" hx-post="/goals" hx-target="#main" hx-select="#main" hx-swap="outerHTML" class="form">
+							<label>Title <input name="title" required maxlength="120" placeholder="e.g. Build a SaaS backend in Go"/></label>
+							<label>
+								Kind
+								<select name="kind">
+									for _, k := range goals.Kinds {
+										<option value={ k }>{ kindLabel(k) }</option>
+									}
+								</select>
+							</label>
+							<label>Description <textarea name="description" rows="2" maxlength="1000"></textarea></label>
+							<button class="btn" type="submit">Create goal</button>
+							<p class="small muted">Then add required skills below.</p>
+						</form>
+					</details>
+					<p class="small muted">Templates are curated, transparent starting points — not an industry standard. Your copy is yours to edit.</p>
+				</article>
+				if d.Goal != nil {
+					@RecommendationsCard(d)
+				}
+			</div>
+		</section>
+		if d.Goal != nil && len(d.Gaps.Gaps()) > 0 {
+			@DependencyMap(d.Gaps, d.Graph)
+		}
+	}
+}
+
+templ GoalCard(d IntelData) {
+	<article class="card" id="goal-card">
+		if d.Goal == nil {
+			@Empty("No goal selected", "Choose a template or create a custom goal on the right.")
+		} else {
+			<div class="card-head">
+				<div>
+					<p class="eyebrow">{ kindLabel(d.Goal.Kind) }</p>
+					<h2>{ d.Goal.Title }</h2>
+					<p class="muted">{ d.Goal.Description }</p>
+				</div>
+				<div class="coverage-ring">
+					<strong>{ pct(d.Gaps.CoveragePct) }</strong>
+					<small>coverage</small>
+				</div>
+			</div>
+			if d.Error != "" {
+				@ErrorBox(d.Error)
+			}
+			if d.Stale {
+				<div class="alert warn">
+					Requirements changed since your roadmap was built.
+					<form class="inline" method="post" action="/roadmap/build" hx-post="/roadmap/build" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+						<input type="hidden" name="reason" value="goal requirements edited"/>
+						<button class="btn small primary" type="submit">Replan roadmap</button>
+					</form>
+				</div>
+			}
+			<h3 class="section-title">Requirements <small class="muted">— edit to recalculate instantly</small></h3>
+			<table class="table">
+				<thead><tr><th>Skill</th><th>You</th><th>Target</th><th>Status</th><th></th></tr></thead>
+				<tbody>
+					for _, r := range d.Goal.Requirements {
+						{{ cur := currentFor(d.Gaps, r.SkillID) }}
+						<tr>
+							<td>
+								<strong>{ r.Name }</strong>
+								if s, ok := d.Graph.Get(r.SkillID); ok && s.Source == skills.SourceExtension {
+									<span class="tag ext" title="Added by SkillPilot; not in the official taxonomy">ext</span>
+								}
+							</td>
+							<td>@LevelPips(int(cur), int(r.Target))</td>
+							<td>
+								<form class="inline" method="post" action={ templ.URL(goalURL(d.Goal.ID, "requirements")) }
+									hx-post={ goalURL(d.Goal.ID, "requirements") } hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-trigger="change">
+									<input type="hidden" name="skill_id" value={ itoa(r.SkillID) }/>
+									<select name="target_level" aria-label={ "Target level for " + r.Name }>
+										for _, l := range skills.Levels() {
+											<option value={ lvl(l) } selected?={ l == r.Target }>{ l.String() }</option>
+										}
+									</select>
+								</form>
+							</td>
+							<td>
+								{{ st := statusFor(d.Gaps, r.SkillID) }}
+								<span class={ "tag", string(st) }>{ gapStatusLabel(st) }</span>
+							</td>
+							<td class="right">
+								<form method="post" action={ templ.URL(reqDeleteURL(d.Goal.ID, r.SkillID)) }
+									hx-post={ reqDeleteURL(d.Goal.ID, r.SkillID) } hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+									<button class="btn ghost small danger" type="submit" aria-label={ "Remove requirement " + r.Name }>Remove</button>
+								</form>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			<form method="post" action={ templ.URL(goalURL(d.Goal.ID, "requirements")) } hx-post={ goalURL(d.Goal.ID, "requirements") }
+				hx-target="#main" hx-select="#main" hx-swap="outerHTML" class="form row-form">
+				<input name="skill_name" list="skill-options-goal" placeholder="Add a required skill…" required autocomplete="off" aria-label="Skill"/>
+				<datalist id="skill-options-goal">
+					for _, s := range d.Graph.All() {
+						<option value={ s.Name }></option>
+					}
+				</datalist>
+				<select name="target_level" aria-label="Target level">
+					for _, l := range skills.Levels() {
+						<option value={ lvl(l) } selected?={ l == skills.Intermediate }>{ l.String() }</option>
+					}
+				</select>
+				<button class="btn" type="submit">Add</button>
+			</form>
+		}
+	</article>
+}
+
+templ GapPanel(d IntelData) {
+	<article class="card">
+		<h2 class="card-title">Gap summary</h2>
+		<div class="stat-row">
+			<div><strong class="ok">{ itoa(d.Gaps.Met) }</strong><small>met</small></div>
+			<div><strong class="warn">{ itoa(d.Gaps.Partial) }</strong><small>below target</small></div>
+			<div><strong class="bad">{ itoa(d.Gaps.Missing) }</strong><small>missing</small></div>
+			<div><strong class="accent2">{ itoa(d.Gaps.Implied) }</strong><small>implied prerequisites</small></div>
+		</div>
+		if len(d.Gaps.Gaps()) == 0 {
+			<p class="muted">No gaps — you meet every requirement.</p>
+		}
+		<ol class="gap-order">
+			for _, it := range d.Gaps.Gaps() {
+				<li>
+					<div>
+						<strong>{ it.Name }</strong>
+						if it.Implied {
+							<span class="tag implied" title="Not listed in the goal, but required before another requirement">prerequisite</span>
+							<small class="muted">{ "for " + requiredByNames(d.Gaps, it.RequiredBy) }</small>
+						}
+					</div>
+					<div class="row tight">
+						@LevelPips(int(it.Current), int(it.Target))
+						<small class="muted">{ it.Current.String() } → { it.Target.String() }</small>
+					</div>
+				</li>
+			}
+		</ol>
+		<p class="small muted">Order = learning order: curated prerequisites first (topological sort), then larger gaps.</p>
+	</article>
+}
+
+templ RecommendationsCard(d IntelData) {
+	<article class="card">
+		<h2 class="card-title">Recommendations</h2>
+		<ul class="bullets">
+			if len(d.Gaps.Gaps()) == 0 {
+				<li>You're ready for this goal. Consider raising targets or choosing a more ambitious goal.</li>
+			} else {
+				{{ first := d.Gaps.Gaps()[0] }}
+				<li>Start with <strong>{ first.Name }</strong> — nothing else in your gap list depends on skills you lack before it.</li>
+				if d.Gaps.Implied > 0 {
+					<li>{ itoa(d.Gaps.Implied) } prerequisite skill(s) were added automatically from the skill graph so later steps make sense.</li>
+				}
+				if top := topGaps(d.Gaps, 1); len(top) > 0 {
+					<li>Your largest gap is <strong>{ top[0].Name }</strong> ({ top[0].Current.String() } → { top[0].Target.String() }); plan the most time for it.</li>
+				}
+			}
+			if !d.HasPath {
+				<li>
+					<form class="inline" method="post" action="/roadmap/build" hx-post="/roadmap/build" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+						<button class="btn small primary" type="submit">Generate my roadmap</button>
+					</form>
+				</li>
+			} else {
+				<li><a href="/roadmap">Open your roadmap →</a></li>
+			}
+			<li><a href="/mentor">Ask the AI Mentor</a> to explain any gap in context.</li>
+		</ul>
+	</article>
+}
+
+templ DependencyMap(r gaps.Result, g *skills.Graph) {
+	<section class="card">
+		<h2 class="card-title">Skill dependency map</h2>
+		<p class="small muted">Columns are prerequisite depth: everything in a column only depends on columns to its left. Arrows list in-path prerequisites. Taxonomy category is shown under each skill.</p>
+		<div class="depmap">
+			for i, col := range depthColumns(r.Gaps()) {
+				<div class="depcol">
+					<p class="eyebrow">Stage { itoa(i + 1) }</p>
+					for _, it := range col {
+						<div class={ "depnode", string(it.Status), templ.KV("implied", it.Implied) }>
+							<strong>{ it.Name }</strong>
+							<small class="muted">{ g.Name(g.Category(it.SkillID)) }</small>
+							if pre := inPathPrereqs(r.Gaps(), it); len(pre) > 0 {
+								<small class="needs">← { joinNames(pre) }</small>
+							}
+						</div>
+					}
+				</div>
+			}
+		</div>
+	</section>
+}

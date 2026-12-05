@@ -29,6 +29,7 @@ type Profile struct {
 	HoursPerWeek    int
 	LearningStyle   string
 	IsDemo          bool
+	SimulateFailure bool
 	ActiveGoalID    *int64
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
@@ -111,12 +112,12 @@ func NewStore(pool *pgxpool.Pool, graph *skills.Graph) *Store {
 }
 
 const profileCols = `id, display_name, job_title, experience_years, career_goal, hours_per_week,
-	learning_style, is_demo, active_goal_id, created_at, updated_at`
+	learning_style, is_demo, simulate_llm_failure, active_goal_id, created_at, updated_at`
 
 func scanProfile(row pgx.Row) (Profile, error) {
 	var p Profile
 	err := row.Scan(&p.ID, &p.DisplayName, &p.JobTitle, &p.ExperienceYears, &p.CareerGoal,
-		&p.HoursPerWeek, &p.LearningStyle, &p.IsDemo, &p.ActiveGoalID, &p.CreatedAt, &p.UpdatedAt)
+		&p.HoursPerWeek, &p.LearningStyle, &p.IsDemo, &p.SimulateFailure, &p.ActiveGoalID, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, apperr.ErrNotFound
 	}
@@ -232,6 +233,24 @@ func (s *Store) RemoveSkill(ctx context.Context, userID int64, skillID int) erro
 		return apperr.ErrNotFound
 	}
 	return nil
+}
+
+// SetSimulateFailure toggles the demo switch that replaces the LLM with a failing provider.
+func (s *Store) SetSimulateFailure(ctx context.Context, userID int64, on bool) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE users SET simulate_llm_failure = $2, updated_at = now() WHERE id = $1`, userID, on)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.ErrNotFound
+	}
+	return nil
+}
+
+// Delete removes userID and all owned data (cascade).
+func (s *Store) Delete(ctx context.Context, userID int64) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID)
+	return err
 }
 
 func wrapFK(err error) error {

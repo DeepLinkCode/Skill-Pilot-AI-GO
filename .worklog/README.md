@@ -163,6 +163,18 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** filled in after commit
 - **Looking back:** —
 
+### D11. Server-rendered pages with HTMX fragment swaps; one handler set serves full pages and partials
+
+- **When:** day 1
+- **Area:** interface
+- **Context:** seven sections with many small interactions (add skill, change status, edit goal requirements, chat). The UI must stay in Go and every button must really work.
+- **Options considered:** (a) separate JSON API + JS-rendered views; (b) full page reload for every action; (c) Templ components rendered both as full pages and as HTMX fragments, chosen by the `HX-Request` header; mutations return the updated component plus an `HX-Trigger` toast.
+- **Choice:** (c). Forms are real `<form method="post">` elements with `hx-post`, so they also work without JS (the handler redirects on non-HTMX requests). A strict CSP (`script-src 'self'`) rules out inline scripts. The only custom JS is a ~40-line `app.js` for toasts and chat scroll. Go 1.25's `http.CrossOriginProtection` provides CSRF defence without tokens.
+- **Why:** one rendering path, no client state to sync, works without JS. Trade-off: each interaction is a server round trip, and some handlers re-render more than the minimum.
+- **Agent's role:** the agent chose progressive enhancement and the CrossOriginProtection middleware after checking it exists in the installed Go version's `net/http`.
+- **Commits:** filled in after commit
+- **Looking back:** —
+
 ---
 
 ### Example

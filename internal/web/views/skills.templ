@@ -1,0 +1,132 @@
+package views
+
+import "skillpilot/internal/profile"
+import "skillpilot/internal/skills"
+
+templ SkillsPage(c Chrome, d SkillsData) {
+	@Layout(c) {
+		@PageHead("My Skills", "Your Skill DNA: self-reported proficiency and experience. SkillPilot never invents these values.")
+		<section class="grid g2 wide-left">
+			<article class="card">
+				<h2 class="card-title">Skills</h2>
+				@SkillTable(d.Skills)
+			</article>
+			<div class="stack">
+				<article class="card">
+					<h2 class="card-title">Add or update a skill</h2>
+					@AddSkillForm(d.Graph, d.Errors)
+				</article>
+				<article class="card">
+					<h2 class="card-title">Profile</h2>
+					@ProfileForm(d.Profile, d.Errors)
+				</article>
+			</div>
+		</section>
+	}
+}
+
+templ SkillTable(list []profile.UserSkill) {
+	<div id="skill-table">
+		if len(list) == 0 {
+			@Empty("No skills yet", "Add the skills you already have so gap analysis can start from your real level.")
+		} else {
+			<table class="table">
+				<thead>
+					<tr><th>Skill</th><th>Proficiency</th><th>Years</th><th>Source</th><th></th></tr>
+				</thead>
+				<tbody>
+					for _, s := range list {
+						<tr>
+							<td><strong>{ s.Name }</strong></td>
+							<td>
+								<form class="inline" method="post" action="/skills" hx-post="/skills" hx-target="#skill-table" hx-swap="outerHTML" hx-trigger="change">
+									<input type="hidden" name="skill_id" value={ itoa(s.SkillID) }/>
+									<input type="hidden" name="years" value={ years(s.Years) }/>
+									<select name="proficiency" aria-label={ "Proficiency for " + s.Name }>
+										for _, l := range skills.Levels() {
+											<option value={ lvl(l) } selected?={ l == s.Proficiency }>{ lvl(l) } · { l.String() }</option>
+										}
+									</select>
+									<noscript><button class="btn small" type="submit">Save</button></noscript>
+								</form>
+							</td>
+							<td>{ years(s.Years) }</td>
+							<td><span class={ "tag", templ.KV("milestone", s.Source == "milestone") }>{ sourceLabel(s.Source) }</span></td>
+							<td class="right">
+								<form method="post" action={ templ.URL("/skills/" + itoa(s.SkillID) + "/delete") }
+									hx-post={ "/skills/" + itoa(s.SkillID) + "/delete" } hx-target="#skill-table" hx-swap="outerHTML"
+									hx-confirm={ "Remove " + s.Name + " from your profile?" }>
+									<button class="btn ghost small danger" type="submit" aria-label={ "Remove " + s.Name }>Remove</button>
+								</form>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			<p class="small muted">“self-reported” = entered by you. “from milestone” = a level you accepted after completing a roadmap milestone.</p>
+		}
+	</div>
+}
+
+templ AddSkillForm(g *skills.Graph, errs map[string]string) {
+	<form id="add-skill" method="post" action="/skills" hx-post="/skills" hx-target="#skill-table" hx-swap="outerHTML" class="form">
+		<label>
+			Skill
+			<input name="skill_name" list="skill-options" placeholder="Search the skill graph…" required autocomplete="off"/>
+			<datalist id="skill-options">
+				for _, s := range g.All() {
+					<option value={ s.Name }></option>
+				}
+			</datalist>
+		</label>
+		if e, ok := errs["skill_id"]; ok {
+			<p class="field-error">{ e }</p>
+		}
+		<div class="row">
+			<label>
+				Proficiency
+				<select name="proficiency">
+					for _, l := range skills.Levels() {
+						<option value={ lvl(l) } selected?={ l == skills.Intermediate }>{ lvl(l) } · { l.String() }</option>
+					}
+				</select>
+			</label>
+			<label>
+				Years
+				<input name="years" type="number" min="0" max="60" step="0.5" value="1"/>
+			</label>
+		</div>
+		<button class="btn primary" type="submit">Save skill</button>
+		<p class="small muted">{ itoa(g.Len()) } skills: the official Proxify taxonomy plus a few SkillPilot extensions (marked on Skill Intelligence).</p>
+	</form>
+}
+
+templ ProfileForm(p profile.Profile, errs map[string]string) {
+	<form id="profile-form" method="post" action="/profile" hx-post="/profile" hx-target="#profile-form" hx-swap="outerHTML" class="form">
+		<label>Display name <input name="display_name" value={ p.DisplayName } required maxlength="80"/></label>
+		@fieldError(errs, "display_name")
+		<label>Current role <input name="job_title" value={ p.JobTitle } maxlength="120"/></label>
+		<div class="row">
+			<label>Experience (years) <input name="experience_years" type="number" min="0" max="60" step="0.5" value={ years(p.ExperienceYears) }/></label>
+			<label>Hours / week <input name="hours_per_week" type="number" min="1" max="60" value={ itoa(p.HoursPerWeek) }/></label>
+		</div>
+		@fieldError(errs, "experience_years")
+		@fieldError(errs, "hours_per_week")
+		<label>
+			Learning preference
+			<select name="learning_style">
+				for _, s := range profile.LearningStyles {
+					<option value={ s } selected?={ s == p.LearningStyle }>{ s }</option>
+				}
+			</select>
+		</label>
+		<label>Career goal (free text) <textarea name="career_goal" rows="2" maxlength="500">{ p.CareerGoal }</textarea></label>
+		<button class="btn" type="submit">Save profile</button>
+	</form>
+}
+
+templ fieldError(errs map[string]string, key string) {
+	if e, ok := errs[key]; ok {
+		<p class="field-error">{ e }</p>
+	}
+}

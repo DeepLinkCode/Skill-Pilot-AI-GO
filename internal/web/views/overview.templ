@@ -1,0 +1,142 @@
+package views
+
+templ OverviewPage(c Chrome, d OverviewData) {
+	@Layout(c) {
+		@PageHead("Overview", "Where you stand, where you're going, and what to do next.") {
+			<a class="btn" href="/mentor">Ask AI Mentor</a>
+		}
+		<section class="grid g3">
+			<article class="card">
+				<h2 class="card-title">Profile</h2>
+				<p class="big-text">{ d.Profile.DisplayName }</p>
+				<p class="muted">{ d.Profile.JobTitle } · { years(d.Profile.ExperienceYears) } years</p>
+				<p class="small">{ itoa(len(d.Skills)) } skills recorded · { itoa(d.Profile.HoursPerWeek) } h/week · { d.Profile.LearningStyle }</p>
+				if d.Profile.CareerGoal != "" {
+					<p class="small quote">“{ d.Profile.CareerGoal }”</p>
+				}
+				<a class="link" href="/skills">Edit Skill DNA →</a>
+			</article>
+			<article class="card">
+				<h2 class="card-title">Target</h2>
+				if d.Goal != nil {
+					<p class="big-text">{ d.Goal.Title }</p>
+					<p class="muted">{ kindLabel(d.Goal.Kind) } · { itoa(len(d.Goal.Requirements)) } required skills</p>
+					<div class="stat-row">
+						<div><strong class="accent">{ pct(d.Gaps.CoveragePct) }</strong><small>coverage</small></div>
+						<div><strong>{ itoa(d.Gaps.Missing + d.Gaps.Partial) }</strong><small>gaps</small></div>
+						<div><strong>{ itoa(d.Gaps.Implied) }</strong><small>prerequisites</small></div>
+					</div>
+					@Meter(d.Gaps.CoveragePct, "skill coverage")
+					<a class="link" href="/intel">See gap analysis →</a>
+				} else {
+					@Empty("No goal yet", "Pick a target role or project to compute your gaps.") {
+						<a class="btn primary" href="/intel">Choose a goal</a>
+					}
+				}
+			</article>
+			<article class="card">
+				<h2 class="card-title">Learning progress</h2>
+				if d.Path != nil {
+					{{ s := d.Path.Stats() }}
+					<p class="big-text">{ pct(s.Percent) }</p>
+					<p class="muted">{ itoa(s.Completed) } of { itoa(s.Total) } milestones · { itoa(s.HoursTotal - s.HoursDone) } h remaining</p>
+					@Meter(s.Percent, "roadmap progress")
+					if d.Stale {
+						<p class="alert warn small">Your goal changed since this roadmap was built. <a href="/roadmap">Replan →</a></p>
+					}
+					<a class="link" href="/progress">View progress →</a>
+				} else if d.Goal != nil {
+					@Empty("No roadmap yet", "Generate a dependency-ordered plan for your gaps.") {
+						<form method="post" action="/roadmap/build" hx-post="/roadmap/build" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+							<button class="btn primary" type="submit">Generate roadmap</button>
+						</form>
+					}
+				} else {
+					<p class="muted">Choose a goal first.</p>
+				}
+			</article>
+		</section>
+		<section class="grid g2">
+			<article class="card highlight">
+				<h2 class="card-title">Next recommended action</h2>
+				if d.Path != nil {
+					if next, ok := d.Path.Next(); ok {
+						<p class="eyebrow">Milestone #{ itoa(next.Position) } · { next.Status.Label() }</p>
+						<h3>{ next.Title }</h3>
+						<p class="muted">{ next.Description }</p>
+						<p class="small"><strong>Assignment:</strong> { next.Assignment.Title } · ~{ itoa(next.EstimatedHours) } h</p>
+						<div class="row">
+							<a class="btn primary" href={ templ.URL("/roadmap#step-" + i64(next.ID)) }>Open milestone</a>
+							<a class="btn ghost" href="/mentor">Ask the mentor about it</a>
+						</div>
+					} else {
+						<p class="muted">No milestone is ready. Everything is completed, skipped or blocked — check your roadmap.</p>
+					}
+				} else {
+					<p class="muted">Generate a roadmap to get a recommendation.</p>
+				}
+			</article>
+			<article class="card">
+				<h2 class="card-title">Biggest gaps</h2>
+				if d.Goal != nil {
+					{{ top := topGaps(d.Gaps, 5) }}
+					if len(top) == 0 {
+						<p class="muted">You meet every explicit requirement of this goal. 🎉</p>
+					}
+					<ul class="gap-list">
+						for _, it := range top {
+							<li>
+								<span>{ it.Name }</span>
+								@LevelPips(int(it.Current), int(it.Target))
+								<span class={ "tag", string(it.Status) }>{ gapStatusLabel(it.Status) }</span>
+							</li>
+						}
+					</ul>
+				} else {
+					<p class="muted">No goal selected.</p>
+				}
+			</article>
+		</section>
+		<section class="grid g2">
+			<article class="card">
+				<h2 class="card-title">Recent AI Mentor activity</h2>
+				if len(d.Messages) == 0 {
+					<p class="muted">No conversations yet. <a href="/mentor">Start one →</a></p>
+				}
+				<ul class="activity">
+					for _, m := range d.Messages {
+						<li>
+							<span class={ "who-tag", m.Role }>{ m.Role }</span>
+							<span class="truncate">{ truncateText(m.Content, 140) }</span>
+							if m.Role == "assistant" {
+								@ModeTag(string(m.Mode))
+							}
+						</li>
+					}
+				</ul>
+			</article>
+			<article class="card">
+				<h2 class="card-title">Recent progress</h2>
+				if len(d.Events) == 0 {
+					<p class="muted">No milestone updates yet.</p>
+				}
+				<ul class="activity">
+					for _, e := range d.Events {
+						<li>
+							<span class="truncate"><strong>{ e.SkillName }</strong> { eventText(e) }</span>
+							<small class="muted">{ originLabel(e.Origin) } · { when(e.CreatedAt) }</small>
+						</li>
+					}
+				</ul>
+			</article>
+		</section>
+	}
+}
+
+templ ModeTag(mode string) {
+	if mode == "llm" {
+		<span class="tag ai">AI</span>
+	} else {
+		<span class="tag fallback">Fallback</span>
+	}
+}

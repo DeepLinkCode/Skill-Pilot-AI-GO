@@ -1,0 +1,88 @@
+// Package app wires configuration, storage, domain services and the agent together.
+package app
+
+import (
+	"context"
+	"log/slog"
+	"strconv"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skillpilot/internal/agent"
+	"skillpilot/internal/assignments"
+	"skillpilot/internal/config"
+	"skillpilot/internal/goals"
+	"skillpilot/internal/llm"
+	"skillpilot/internal/profile"
+	"skillpilot/internal/roadmap"
+	"skillpilot/internal/skills"
+)
+
+// App holds the long-lived services.
+type App struct {
+	Config      config.Config
+	Log         *slog.Logger
+	Pool        *pgxpool.Pool
+	Graph       *skills.Graph
+	Profiles    *profile.Store
+	Goals       *goals.Store
+	Roadmaps    *roadmap.Service
+	Assignments *assignments.Evaluator
+	Mentor      *agent.Mentor
+	Provider    llm.Provider
+}
+
+// New builds the application from its dependencies. base is the configured LLM
+// provider (llm.Disabled when none is configured).
+func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, g *skills.Graph, base llm.Provider) *App {
+	a := &App{Config: cfg, Log: log, Pool: pool, Graph: g, Provider: base}
+	a.Profiles = profile.NewStore(pool, g)
+	a.Goals = goals.NewStore(pool, g)
+	a.Roadmaps = roadmap.NewService(pool, g, a.Profiles, a.Goals)
+	a.Assignments = assignments.NewEvaluator(pool, a.Roadmaps, a.ProviderFor, cfg.LLM.Timeout*2)
+	tools := agent.Tools(agent.Domain{Roadmaps: a.Roadmaps, Assignments: a.Assignments})
+	cb := &agent.ContextBuilder{Profiles: a.Profiles, Goals: a.Goals, Roadmaps: a.Roadmaps}
+	a.Mentor = agent.NewMentor(pool, tools, cb, a.ProviderFor,
+		agent.Config{MaxToolCalls: cfg.AgentMaxToolCalls, Budget: cfg.LLM.Timeout * 3}, log)
+	return a
+}
+
+// ProviderFor returns the LLM provider for userID, honouring the per-user outage simulation.
+func (a *App) ProviderFor(ctx context.Context, userID int64) llm.Provider {
+	if p, err := a.Profiles.Get(ctx, userID); err == nil && p.SimulateFailure {
+		return llm.Failing{Kind: llm.KindUnavailable}
+	}
+	return a.Provider
+}
+
+// ProviderFromConfig builds the configured LLM provider.
+func ProviderFromConfig(c config.LLMConfig) llm.Provider {
+	if !c.Enabled() {
+		return llm.Disabled{}
+	}
+	return llm.NewOpenAI(llm.OpenAIConfig{BaseURL: c.BaseURL, APIKey: c.APIKey, Model: c.Model, Timeout: c.Timeout, MaxRetries: c.MaxRetries})
+}
+
+// ConfigSummary describes the LLM configuration without secrets.
+func (a *App) ConfigSummary() map[string]string {
+	c := a.Config.LLM
+	m := map[string]string{
+		"Provider":                 c.Provider,
+		"Model":                    orDash(c.Model),
+		"Base URL":                 orDash(c.BaseURL),
+		"Timeout":                  c.Timeout.String() + " per attempt",
+		"Retries":                  strconv.Itoa(c.MaxRetries) + " (transient errors only)",
+		"Max tool calls / message": strconv.Itoa(a.Config.AgentMaxToolCalls),
+	}
+	if !c.Enabled() {
+		m["Provider"] = "none (deterministic fallback)"
+	}
+	return m
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "—"
+	}
+	return s
+}

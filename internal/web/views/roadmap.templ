@@ -1,0 +1,250 @@
+package views
+
+import "skillpilot/internal/roadmap"
+import "skillpilot/internal/assignments"
+
+templ RoadmapPage(c Chrome, d RoadmapData) {
+	@Layout(c) {
+		@PageHead("Learning Roadmap", "Dependency-ordered milestones for your gaps. Edit order, statuses and submit assignments.") {
+			if d.Goal != nil {
+				<form method="post" action="/roadmap/build" hx-post="/roadmap/build" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+					<input type="hidden" name="reason" value="manual replan"/>
+					<button class={ "btn", templ.KV("primary", d.Path == nil || d.Stale) } type="submit">
+						if d.Path == nil {
+							Generate roadmap
+						} else {
+							Replan
+						}
+					</button>
+				</form>
+			}
+		}
+		if d.Error != "" {
+			@ErrorBox(d.Error)
+		}
+		if d.Path == nil {
+			if d.Goal == nil {
+				@Empty("No goal selected", "Choose a goal on Skill Intelligence first.") {
+					<a class="btn primary" href="/intel">Choose a goal</a>
+				}
+			} else {
+				@Empty("No roadmap yet", "Generate a plan for "+d.Goal.Title+".")
+			}
+		} else {
+			{{ s := d.Path.Stats() }}
+			<section class="card path-summary">
+				<div>
+					<p class="eyebrow">Version { itoa(d.Path.Version) } · { d.Path.GoalTitle }</p>
+					<h2>{ itoa(s.Completed) } / { itoa(s.Total) } milestones · { pct(s.Percent) }</h2>
+					<p class="muted">{ itoa(s.HoursTotal - s.HoursDone) } of { itoa(s.HoursTotal) } estimated hours remaining · { d.Path.Reason }</p>
+				</div>
+				@Meter(s.Percent, "roadmap progress")
+				if d.Stale {
+					<p class="alert warn">Your goal changed since this version was planned. Replan to update the remaining steps — completed work is kept.</p>
+				}
+				if d.Path.Version > 1 && !d.Path.Summary.Empty() {
+					@ChangeSummary(d.Path.Summary)
+				}
+			</section>
+			{{ next, hasNext := d.Path.Next() }}
+			<ol class="timeline">
+				for _, st := range d.Path.Steps {
+					<li id={ "step-" + i64(st.ID) }>
+						@StepCard(StepData{Path: *d.Path, Step: st, Graph: d.Graph, Eval: evalFor(d.Evals, st.ID), Level: d.Levels[st.SkillID], IsNext: hasNext && next.ID == st.ID, Open: hasNext && next.ID == st.ID})
+					</li>
+				}
+			</ol>
+		}
+	}
+}
+
+templ ChangeSummary(s roadmap.Summary) {
+	<details class="changes" open>
+		<summary>What changed in this version — { summaryCount(s) }</summary>
+		<div class="grid g4">
+			@changeList("Kept", "ok", s.Kept)
+			@changeList("Added / updated", "accent", s.Added)
+			@changeList("Dropped (not started)", "warn", s.Dropped)
+			@changeList("Completed earlier, kept in history", "accent2", s.Preserved)
+		</div>
+	</details>
+}
+
+templ changeList(title, cls string, xs []roadmap.Change) {
+	<div>
+		<h4 class={ cls }>{ title }</h4>
+		if len(xs) == 0 {
+			<p class="small muted">—</p>
+		}
+		<ul class="small">
+			for _, x := range xs {
+				<li><strong>{ x.Name }</strong> <span class="muted">{ x.Note }</span></li>
+			}
+		</ul>
+	</div>
+}
+
+templ StepCard(d StepData) {
+	{{ st := d.Step }}
+	<article class={ "step", string(st.Status), templ.KV("next", d.IsNext) } id={ "card-" + i64(st.ID) }>
+		<header class="step-head">
+			<span class="step-pos">{ itoa(st.Position) }</span>
+			<div class="grow">
+				<p class="eyebrow">
+					{ st.SkillName } · { st.FromLevel.String() } → { st.TargetLevel.String() } · ~{ itoa(st.EstimatedHours) } h
+					if st.Implied {
+						<span class="tag implied">prerequisite</span>
+					}
+					if st.CarriedFrom != nil {
+						<span class="tag" title="Carried over from a previous roadmap version">carried</span>
+					}
+				</p>
+				<h3>{ st.Title }</h3>
+			</div>
+			<span class={ "status", string(st.Status) }>{ st.Status.Label() }</span>
+		</header>
+		if d.Error != "" {
+			@ErrorBox(d.Error)
+		}
+		if d.IsNext {
+			<p class="next-flag">★ Next recommended step</p>
+		}
+		if pending := pendingNames(d.Path, st); pending != "" && !st.Status.Done() {
+			<p class="small muted">Waiting for: { pending }</p>
+		}
+		<div class="step-actions">
+			for _, to := range roadmap.Allowed(st.Status) {
+				<form class="inline" method="post" action={ templ.URL(stepURL(st.ID, "status")) }
+					hx-post={ stepURL(st.ID, "status") } hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+					<input type="hidden" name="status" value={ string(to) }/>
+					<input type="hidden" name="expected" value={ string(st.Status) }/>
+					<button class={ "btn", "small", templ.KV("primary", to == roadmap.InProgress && st.Status == roadmap.NotStarted || to == roadmap.Completed) } type="submit">
+						{ actionLabel(st.Status, to) }
+					</button>
+				</form>
+			}
+			<span class="spacer"></span>
+			<form class="inline" method="post" action={ templ.URL(stepURL(st.ID, "move")) } hx-post={ stepURL(st.ID, "move") } hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+				<input type="hidden" name="dir" value="up"/>
+				<button class="btn ghost small" type="submit" aria-label="Move up" title="Move up">↑</button>
+			</form>
+			<form class="inline" method="post" action={ templ.URL(stepURL(st.ID, "move")) } hx-post={ stepURL(st.ID, "move") } hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+				<input type="hidden" name="dir" value="down"/>
+				<button class="btn ghost small" type="submit" aria-label="Move down" title="Move down">↓</button>
+			</form>
+		</div>
+		if st.Status == roadmap.Completed && d.Level < st.TargetLevel {
+			<div class="alert info small">
+				Completed. Update your profile: { st.SkillName } → { st.TargetLevel.String() }?
+				<form class="inline" method="post" action={ templ.URL(stepURL(st.ID, "accept-level")) } hx-post={ stepURL(st.ID, "accept-level") } hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+					<button class="btn small" type="submit">Accept level</button>
+				</form>
+				<span class="muted">(SkillPilot never changes your levels without your confirmation.)</span>
+			</div>
+		}
+		<details open?={ d.Open }>
+			<summary>Details, assignment and submission</summary>
+			<p>{ st.Description }</p>
+			<div class="grid g2">
+				<div>
+					<h4>Learning objectives</h4>
+					<ul class="bullets small">
+						for _, o := range st.Objectives {
+							<li>{ o }</li>
+						}
+					</ul>
+					if len(st.Prerequisites) > 0 {
+						<p class="small"><strong>Prerequisites:</strong> { prereqNames(d.Graph, st.Prerequisites) }</p>
+					}
+					<p class="small"><strong>Completion criteria:</strong> { st.CompletionCriteria }</p>
+				</div>
+				<div>
+					<h4>Assignment: { st.Assignment.Title }</h4>
+					<p class="small">{ st.Assignment.Brief }</p>
+					<p class="small muted">Deliverable: { st.Assignment.Deliverable }</p>
+					<ul class="rubric small">
+						for _, r := range st.Assignment.Rubric {
+							<li><span>{ r.Description }</span><span class="muted">{ itoa(r.Weight) } pts</span></li>
+						}
+					</ul>
+				</div>
+			</div>
+			if !st.Status.Done() || d.Eval != nil {
+				<form method="post" action={ templ.URL(stepURL(st.ID, "submit")) } hx-post={ stepURL(st.ID, "submit") }
+					hx-target={ "#eval-" + i64(st.ID) } hx-swap="innerHTML" hx-disabled-elt="find button" class="form">
+					<label>
+						Your solution (code or text)
+						<textarea name="content" rows="6" maxlength="20000" required placeholder="Paste your code and a short explanation…"></textarea>
+					</label>
+					<div class="row">
+						<button class="btn" type="submit">Submit for evaluation</button>
+						<span class="htmx-indicator small muted">Evaluating…</span>
+					</div>
+				</form>
+			}
+			<div id={ "eval-" + i64(st.ID) }>
+				if d.Eval != nil {
+					@EvaluationView(*d.Eval, st)
+				}
+			</div>
+		</details>
+	</article>
+}
+
+templ EvaluationView(ev assignments.Evaluation, st roadmap.Step) {
+	<div class={ "evaluation", templ.KV("passed", ev.Passed) }>
+		<div class="eval-head">
+			<strong class="score">{ itoa(ev.Score) }<small>/100</small></strong>
+			<div>
+				<strong>
+					if ev.Passed {
+						Passed
+					} else {
+						Not passed yet
+					}
+				</strong>
+				<p class="small muted">{ evalSourceLabel(ev) }</p>
+			</div>
+			if ev.Duplicate {
+				<span class="tag">same as earlier submission</span>
+			}
+		</div>
+		if ev.Notice != "" {
+			<p class="small alert warn">{ ev.Notice }</p>
+		}
+		<div class="grid g3 small">
+			<div>
+				<h5 class="ok">Strengths</h5>
+				<ul>
+					for _, s := range ev.Strengths {
+						<li>{ s }</li>
+					}
+				</ul>
+			</div>
+			<div>
+				<h5 class="bad">Issues</h5>
+				<ul>
+					for _, s := range ev.Issues {
+						<li>{ s }</li>
+					}
+				</ul>
+			</div>
+			<div>
+				<h5 class="accent">Recommendations</h5>
+				<ul>
+					for _, s := range ev.Recommendations {
+						<li>{ s }</li>
+					}
+				</ul>
+			</div>
+		</div>
+		<p class="small"><strong>Next:</strong> { ev.NextAction }</p>
+		if ev.Passed && st.Status != roadmap.Completed {
+			<form class="inline" method="post" action={ templ.URL(stepURL(st.ID, "status")) } hx-post={ stepURL(st.ID, "status") } hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+				<input type="hidden" name="status" value="completed"/>
+				<input type="hidden" name="origin" value="assignment"/>
+				<button class="btn primary small" type="submit">Mark milestone complete</button>
+			</form>
+		}
+	</div>
+}

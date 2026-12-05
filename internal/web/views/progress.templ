@@ -1,0 +1,109 @@
+package views
+
+templ ProgressPage(c Chrome, d ProgressData) {
+	@Layout(c) {
+		@PageHead("Progress", "Milestones, assessment history and roadmap versions.")
+		if d.Path == nil {
+			@Empty("No roadmap yet", "Generate a roadmap to start tracking progress.") {
+				<a class="btn primary" href="/roadmap">Go to roadmap</a>
+			}
+		} else {
+			{{ s := d.Path.Stats() }}
+			<section class="grid g4">
+				<article class="card stat"><strong class="accent">{ pct(s.Percent) }</strong><small>complete</small></article>
+				<article class="card stat"><strong class="ok">{ itoa(s.Completed) }</strong><small>completed</small></article>
+				<article class="card stat"><strong>{ itoa(s.InProgress) }</strong><small>in progress</small></article>
+				<article class="card stat"><strong class="warn">{ itoa(s.Blocked + s.Skipped) }</strong><small>blocked / skipped</small></article>
+			</section>
+			<section class="grid g2">
+				<article class="card">
+					<h2 class="card-title">Milestones · v{ itoa(d.Path.Version) }</h2>
+					<ul class="milestones">
+						for _, st := range d.Path.Steps {
+							<li class={ string(st.Status) }>
+								<span class="status-dot"></span>
+								<span class="grow">{ st.Title }</span>
+								<span class={ "status", string(st.Status) }>{ st.Status.Label() }</span>
+								if st.CompletedAt != nil {
+									<small class="muted">{ whenPtr(st.CompletedAt) }</small>
+								}
+							</li>
+						}
+					</ul>
+					<p class="small muted">{ itoa(s.HoursDone) } of { itoa(s.HoursTotal) } estimated hours completed.</p>
+				</article>
+				<article class="card">
+					<h2 class="card-title">Assessment history</h2>
+					if len(d.Evals) == 0 {
+						<p class="muted">No assignments submitted yet.</p>
+					}
+					<table class="table small">
+						<thead><tr><th>Step</th><th>Score</th><th>Result</th><th>Reviewer</th><th>When</th></tr></thead>
+						<tbody>
+							for _, ev := range d.Evals {
+								<tr>
+									<td>{ stepTitle(d.Steps, ev.StepID) }</td>
+									<td><strong>{ itoa(ev.Score) }</strong></td>
+									<td>
+										if ev.Passed {
+											<span class="tag met">passed</span>
+										} else {
+											<span class="tag partial">not yet</span>
+										}
+									</td>
+									<td>
+										if ev.Source == "llm" {
+											<span class="tag ai">AI</span>
+										} else {
+											<span class="tag fallback">Heuristic</span>
+										}
+									</td>
+									<td class="muted">{ when(ev.CreatedAt) }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</article>
+			</section>
+			<section class="grid g2">
+				<article class="card">
+					<h2 class="card-title">Activity log</h2>
+					if len(d.Events) == 0 {
+						<p class="muted">No status changes yet.</p>
+					}
+					<ul class="activity">
+						for _, e := range d.Events {
+							<li>
+								<span class="truncate"><strong>{ e.SkillName }</strong> { eventText(e) }</span>
+								<small class="muted">{ originLabel(e.Origin) } · { when(e.CreatedAt) }</small>
+							</li>
+						}
+					</ul>
+				</article>
+				<article class="card">
+					<h2 class="card-title">Roadmap versions</h2>
+					<p class="small muted">Every replan creates a new version. Old versions are never deleted.</p>
+					<table class="table small">
+						<thead><tr><th>Version</th><th>Goal</th><th>Reason</th><th>Changes</th><th>Created</th></tr></thead>
+						<tbody>
+							for _, h := range d.History {
+								<tr>
+									<td>
+										v{ itoa(h.Version) }
+										if h.Status == "active" {
+											<span class="tag met">active</span>
+										}
+									</td>
+									<td>{ h.GoalTitle }</td>
+									<td class="muted">{ h.Reason }</td>
+									<td class="muted">{ summaryCount(h.Summary) }</td>
+									<td class="muted">{ when(h.CreatedAt) }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</article>
+			</section>
+		}
+	}
+}
