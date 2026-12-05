@@ -35,27 +35,37 @@ The first command should list the commits for that decision. The second should s
 
 | | |
 |---|---|
-| Stack you built in | |
-| Interface (API, CLI, UI, other) | |
-| Coding agent(s) and model(s) | |
-| LLM used in the agent feature | |
-| Extensions built, if any | |
+| Stack you built in | Go |
+| Interface (API, CLI, UI, other) | Server-rendered web UI (in progress) |
+| Coding agent(s) and model(s) | GitHub Copilot (VS Code Agent Mode) – Claude |
+| LLM used in the agent feature | Not yet implemented |
+| Extensions built, if any | None yet |
 
 ## Decisions
 
-Copy the block below once per decision.
+### D1. Go modular monolith with server-rendered Templ + HTMX UI
 
-### D1. Title of the decision
+- **When:** day 1
+- **Area:** architecture, interface
+- **Context:** the build must be a full-stack app in Go, demoable in 3 minutes, and finished in five days by one person working in an unfamiliar stack.
+- **Options considered:** (a) Go JSON API + separate JS SPA; (b) Go monolith with `html/template`; (c) Go monolith with chi, Templ components and HTMX partial updates.
+- **Choice:** (c). One binary; `internal/<domain>` packages hold logic with no HTTP imports; `internal/web` is the only presentation layer.
+- **Why:** keeps nearly all code in Go (an SPA would shift weight to JS), Templ gives type-checked components, HTMX gives dynamic UX without a build pipeline. Trade-off: a `templ generate` step and generated files in the repo.
+- **Agent's role:** the prompt I gave the agent prescribed chi/Templ/HTMX; the agent verified the current library versions (chi v5.5, templ v0.3.1118, pgx v5.13) before adopting them and proposed the package layout.
+- **Commits:** filled in after commit
+- **Looking back:** —
 
-- **When:** day 1, 2, 3, 4 or 5
-- **Area:** for example architecture, data, testing, tooling, interface, agent setup
-- **Context:** what problem or question you faced
-- **Options considered:** the alternatives you weighed, at least two
-- **Choice:** what you went with
-- **Why:** the reasons, including trade-offs you accepted
-- **Agent's role:** what you asked your coding agent to do here, and where you steered, corrected or overruled it
-- **Commits:** short hashes of the commits tagged `Decision: D1`, filled in as you go
-- **Looking back:** would you decide the same way? What would you change with more time?
+### D2. PostgreSQL via pgx with a small embedded migration runner
+
+- **When:** day 1
+- **Area:** data, tooling
+- **Context:** schema must be versioned and applied reliably at startup and in tests; migration files should ship inside the binary.
+- **Options considered:** golang-migrate; goose; ~80-line runner over `embed.FS` + `schema_migrations` table.
+- **Choice:** own runner: lexical order, one transaction per file, `pg_advisory_xact_lock` against concurrent starts.
+- **Why:** forward-only migrations are all an MVP needs; avoids a dependency tree with many DB drivers. Trade-off: no down-migrations or dirty-state recovery.
+- **Agent's role:** the agent compared the options, checked in pgx's source that argument-less `Exec` uses the simple protocol (so a multi-statement file runs in one call), and implemented the runner.
+- **Commits:** filled in after commit
+- **Looking back:** —
 
 ---
 
