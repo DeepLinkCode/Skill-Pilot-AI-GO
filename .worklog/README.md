@@ -103,6 +103,30 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** filled in after commit
 - **Looking back:** —
 
+### D6. Roadmaps are immutable versions; replanning carries progress forward by skill
+
+- **When:** day 1
+- **Area:** data, domain logic
+- **Context:** changing a goal must recalculate the roadmap without losing finished work or silently deleting history.
+- **Options considered:** (a) edit the single roadmap in place (delete/insert steps); (b) regenerate from scratch on every change; (c) each plan is a new `learning_paths` version; the previous one becomes `superseded`, and steps are matched by skill so completed/in-progress work is carried into the new version.
+- **Choice:** (c). The planner is a pure function (gaps → ordered step drafts via topological sort, ties broken by depth then gap size). On replan, a completed step is carried over as completed if its old target ≥ the new target; otherwise the new step starts from the old target. Carried steps keep their original content (only new skills get new content). A JSONB `change_summary` (kept / added / dropped / carried) is shown to the user. One partial unique index enforces a single active version per user.
+- **Why:** history is auditable and nothing is lost; the diff explains what changed and why. Trade-off: more rows, and steps reference skills rather than stable cross-version IDs (`carried_from` links them).
+- **Agent's role:** the agent proposed matching steps by skill and the "old target ≥ new target" rule for keeping a completion.
+- **Commits:** filled in after commit
+- **Looking back:** —
+
+### D7. Explicit progress state machine with prerequisite gating and idempotent transitions
+
+- **When:** day 1
+- **Area:** domain logic, data
+- **Context:** progress changes come from the UI, the agent's `update_progress` tool and assignment evaluation. Double clicks or retried requests must not corrupt state, and nothing may mark a step complete just because a model said so.
+- **Options considered:** (a) free-form status column that is set directly; (b) a transition table in Go, with expected-status optimistic checks, prerequisite gating and an append-only `progress_events` log.
+- **Choice:** (b). A step can't start until its in-path prerequisites are completed or skipped. A repeated transition to the current status is a no-op, and a stale expected status returns a conflict. Completion only suggests a skill-level increase; the user must accept it before their profile changes (`source='milestone'`).
+- **Why:** the rules are testable and the same for UI and agent; the profile is never changed without the user. Trade-off: slightly more friction (an explicit accept step).
+- **Agent's role:** the agent drafted the transition table and the "suggest, don't write" rule for skill levels.
+- **Commits:** filled in after commit
+- **Looking back:** —
+
 ---
 
 ### Example
