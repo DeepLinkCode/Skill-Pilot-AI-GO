@@ -127,6 +127,42 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** filled in after commit
 - **Looking back:** —
 
+### D8. One bounded tool-calling agent over typed Go tools; the session decides identity
+
+- **When:** day 1
+- **Area:** agent setup
+- **Context:** the agent feature must change the experience, use tools safely and be explainable. The model must never touch SQL, other users' data or internal state.
+- **Options considered:** (a) prompt-only chatbot with the profile pasted in; (b) several specialised "agents" passing messages; (c) one mentor loop with six typed tools (`analyze_skill_gaps`, `generate_learning_path`, `get_progress`, `update_progress`, `evaluate_assignment`, `replan_learning_path`).
+- **Choice:** (c). Tools are built with a generic `newTool[In, Out]` that strict-decodes arguments (unknown fields rejected), validates them and calls the same domain services as the UI. The user ID always comes from the signed session, never from model arguments. The loop stops after `AGENT_MAX_TOOL_CALLS` executions. Every call (arguments, result, error, duration) is saved in `agent_runs` and shown in the chat. `update_progress` can only set `completed` if a passed evaluation exists for that step.
+- **Why:** one well-bounded agent is easier to test and explain than several; typed tools make bad model output an error, not an action. Trade-off: the model can't do anything the tools don't expose.
+- **Agent's role:** the agent designed the generic tool wrapper and the "completion needs a passed evaluation" guard. The prompt I gave it required a single agent and named the six tools.
+- **Commits:** filled in after commit
+- **Looking back:** —
+
+### D9. Provider-agnostic LLM interface with bounded retries and a deterministic fallback that is clearly labelled
+
+- **When:** day 1
+- **Area:** agent setup, failure handling
+- **Context:** the app must work with no API key, survive timeouts, 429s, 5xx and invalid output, and never present simulated output as AI.
+- **Options considered:** (a) call one vendor SDK directly; (b) `llm.Provider` interface + OpenAI-compatible HTTP adapter + scripted mock, with retries in the adapter and a deterministic fallback in the agent.
+- **Choice:** (b). The adapter classifies errors (timeout, rate-limited, unavailable, auth, bad request, invalid output), retries only transient ones with backoff (honouring `Retry-After`), and retries once without `response_format` if a provider rejects JSON mode. The agent has a total LLM budget. On failure *before* any tool ran, a keyword intent router calls the same tools and writes a templated answer. If tools already ran, they are not run again and their results are reported. Every reply is saved with `mode = llm | fallback` and the UI shows a badge plus the reason. Settings can simulate an outage, which runs the real error path.
+- **Why:** core flows stay deterministic; the LLM only adds value. The demo doesn't depend on credentials. Trade-off: fallback replies are less fluent and only understand a fixed set of intents.
+- **Agent's role:** the agent proposed not re-running side-effecting tools after a mid-loop failure, and the outage simulation for the demo.
+- **Commits:** filled in after commit
+- **Looking back:** —
+
+### D10. Rubric-based assignment evaluation: validated LLM review, heuristic fallback, app-owned pass rule
+
+- **When:** day 1
+- **Area:** agent setup, domain logic
+- **Context:** users paste code or text for an assignment. The review must be structured, safe to persist, and must not let a model alone mark milestones complete. Running user code is out of scope.
+- **Options considered:** (a) free-text LLM review; (b) execute code in a sandbox; (c) JSON review against the step's rubric, validated strictly, with a keyword-evidence heuristic as fallback.
+- **Choice:** (c). The model output must match `{score, passed, strengths, issues, recommendations, next_action}` with bounded lengths. The app recomputes `passed = score ≥ 70` and ignores the model's value. Identical resubmissions (same SHA-256) return the stored evaluation. A pass enables, but doesn't perform, completing the step. The UI labels results "AI review" or "Heuristic check — code not executed".
+- **Why:** structured and auditable; failures degrade gracefully. Trade-off: neither path proves the code runs, which the UI says on every evaluation.
+- **Agent's role:** the agent proposed recomputing `passed` server-side and deduplicating by content hash.
+- **Commits:** filled in after commit
+- **Looking back:** —
+
 ---
 
 ### Example
