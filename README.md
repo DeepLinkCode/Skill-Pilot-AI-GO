@@ -28,7 +28,7 @@ docker compose up -d db          # PostgreSQL 17 on localhost:5433
 go run ./cmd/server              # http://localhost:8080
 ```
 
-Open <http://localhost:8080> and click **Open the demo profile**. Migrations, the taxonomy import and goal templates run automatically at startup.
+With no `AUTH0_DOMAIN` set, the app runs in **local development sign-in** mode. Open <http://localhost:8080/login> and click **Open the demo profile**. Migrations, the taxonomy import and goal templates run automatically at startup. With Auth0 configured, every page needs a real sign-in (see [Authentication](#authentication-auth0)).
 
 Run everything in Docker instead:
 
@@ -38,21 +38,79 @@ docker compose --profile app up --build    # app on :8080, db on :5433
 
 ### Configuration
 
-Copy `.env.example` to `.env` (it is git-ignored). Environment variables already set take precedence.
+Copy `.env.example` to `.env` (it is git-ignored and never baked into the image). Variables already set in the environment take precedence.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DATABASE_URL` | `postgres://skillpilot:skillpilot@localhost:5433/skillpilot?sslmode=disable` | PostgreSQL |
+| `APP_ENV` | `development` | `production` enforces Auth0, an https `APP_BASE_URL`, a 32+ char `SESSION_SECRET` and Secure cookies, or startup fails |
+| `APP_BASE_URL` | `http://localhost:8080` | Canonical origin (no path); default for redirects and the OAuth callback |
+| `APP_ALLOWED_ORIGINS` | empty | Extra origins that may serve the same instance (e.g. `http://localhost:8080`) |
+| `TRUSTED_PROXIES` | empty | IPs/CIDRs whose `X-Forwarded-Proto/-For/-Host` are honoured; everyone else's are ignored |
+| `DATABASE_URL` | `postgres://skillpilot:skillpilot@localhost:5433/skillpilot?sslmode=disable` | PostgreSQL (compose sets it for the container) |
+| `POSTGRES_PASSWORD` | `skillpilot` | Database password used by docker-compose |
 | `HTTP_ADDR` | `:8080` | Listen address |
-| `SESSION_SECRET` | random per start | 16+ chars, signs the session cookie |
+| `SESSION_SECRET` | random per start (dev only) | Keys session-token hashes |
+| `SESSION_IDLE_HOURS` / `SESSION_MAX_HOURS` | `24` / `168` | Sliding idle timeout and absolute lifetime |
+| `AUTH0_DOMAIN` / `AUTH0_CLIENT_ID` / `AUTH0_CLIENT_SECRET` | empty | Auth0 Regular Web Application; empty domain = local sign-in (dev only) |
+| `AUTH0_CALLBACK_URL` / `AUTH0_LOGOUT_URL` | `/callback` / `/` | Must be on an allowed origin; only the path is reused for the other origins |
+| `AUTH0_SCOPES` | `openid profile email` | Must include `openid` |
+| `AUTH0_COOKIE_SECURE` / `AUTH0_COOKIE_SAME_SITE` | `true` in production / `lax` | Cookies are always HttpOnly |
+| `DEMO_ACCOUNTS` | empty | Auth0 users (verified email or `auth0\|id`) that receive the synthetic demo profile |
+| `RATE_LIMIT_LOGIN_PER_MINUTE` / `RATE_LIMIT_LLM_PER_MINUTE` | `20` / `12` | Sign-in starts per IP; mentor/evaluation calls per user |
+| `LOG_LEVEL` | `debug` (dev) / `info` (prod) | Logs are JSON in production |
 | `LLM_PROVIDER` | `none` | `none` (deterministic fallback) or `openai-compatible` |
-| `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` | — | Any OpenAI-compatible `/chat/completions` endpoint with tool calling (OpenAI, OpenRouter, Ollama, LM Studio, vLLM…) |
+| `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` | — | Any OpenAI-compatible `/chat/completions` endpoint with tool calling (OpenAI, OpenRouter, Gemini, Ollama, LM Studio, vLLM…) |
 | `LLM_TIMEOUT_SECONDS` | `30` | Per-attempt timeout |
 | `LLM_MAX_RETRIES` | `2` | Retries for timeouts, 429 and 5xx only |
 | `AGENT_MAX_TOOL_CALLS` | `4` | Tool executions allowed per mentor message |
-| `COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
 
 Example with a local Ollama: `LLM_PROVIDER=openai-compatible LLM_BASE_URL=http://localhost:11434/v1 LLM_MODEL=llama3.1`.
+
+### Authentication (Auth0)
+
+Create a **Regular Web Application** in Auth0 and register every origin that serves the app:
+
+| Auth0 setting | Value (one per origin, comma-separated) |
+|---|---|
+| Allowed Callback URLs | `https://skillpilot.example.com/callback, http://localhost:8080/callback` |
+| Allowed Logout URLs | `https://skillpilot.example.com/, http://localhost:8080/` |
+| Allowed Web Origins | `https://skillpilot.example.com, http://localhost:8080` |
+
+Flow: `POST /login` → Universal Login (Authorization Code + PKCE S256, `state` and `nonce`) → `GET /callback`. The code is exchanged on the server and the ID token's signature, issuer, audience, expiry and nonce are verified. A server-side session is then created; only an opaque random token reaches the browser (HttpOnly, SameSite=Lax, Secure in production), and only its HMAC is stored. `POST /logout` revokes the session and ends the Auth0 session through `/v2/logout`. Accounts map to profiles by the stable `(iss, sub)` pair. Profiles created before Auth0 (anonymous cookies, old demos) are kept but not linked to anyone.
+
+**Demo account:** create a user in Auth0 and list its verified email (or `auth0|…` ID) in `DEMO_ACCOUNTS`. On first sign-in it receives the synthetic Alex Rivera profile. *Settings → Reset demo profile* links a fresh copy and archives the old one.
+
+### Themes
+
+Light, Dark and System (the default) are available from the sidebar, Settings and the sign-in page. The choice is stored per account. The server renders it as `<html data-theme>`, and every colour is a design token defined once with CSS `light-dark()`, so there is no flash on load and no inline script.
+
+## Production deployment (Docker)
+
+```bash
+cp .env.example .env    # set APP_ENV=production, APP_BASE_URL, SESSION_SECRET, AUTH0_*, POSTGRES_PASSWORD, TRUSTED_PROXIES
+docker compose --profile app up -d --build
+docker compose ps                          # app and db report (healthy)
+docker compose logs -f app                 # structured JSON logs
+docker compose --profile app restart app   # sessions and data survive (stored in the pgdata volume)
+```
+
+- The image is multi-stage: `golang:1.27-alpine` builds a static binary, which runs on `distroless/static:nonroot` (UID 65532, no shell). In compose the root filesystem is read-only, all capabilities are dropped and `no-new-privileges` is set.
+- `HEALTHCHECK` runs `/skillpilot healthcheck` against `/healthz`, which reports only `status` and `database`.
+- Graceful shutdown on SIGTERM (20 s drain). Restart policy `unless-stopped`; JSON-file logs are rotated (5 × 10 MB).
+- All state lives in PostgreSQL on the named volume `pgdata`; the app container is stateless. Back up with `docker compose exec db pg_dump -U skillpilot skillpilot > backup.sql`.
+- Secrets come only from `.env`/the environment and are excluded from the build context (`.dockerignore`).
+
+**Behind a reverse proxy:** terminate TLS at the proxy and forward `Host` and `X-Forwarded-Proto` (and `X-Forwarded-For`). Add the proxy's address as the app sees it to `TRUSTED_PROXIES`; with Docker Desktop that is the bridge gateway, e.g. `172.18.0.1`. In production, requests that arrive on an origin that isn't allowed are redirected to `APP_BASE_URL`, and HTTPS responses carry HSTS.
+
+**Checklist:** `APP_ENV=production` · https `APP_BASE_URL` · random `SESSION_SECRET` (32+) · rotated `AUTH0_CLIENT_SECRET` · Auth0 URLs registered for every origin · `TRUSTED_PROXIES` limited to the proxy · non-default `POSTGRES_PASSWORD` with `DB_BIND=127.0.0.1` · `DEMO_ACCOUNTS` reviewed · backups scheduled.
+
+### Security notes
+
+- Every page and API route except `/login`, `/callback`, `/healthz` and static files needs a valid server-side session. The API answers 401 and pages redirect to `/login?next=…`; `next` accepts only same-site paths.
+- The user ID only ever comes from the session; stores filter every query by it, so changing an ID in a URL returns 404.
+- CSRF: Go's `CrossOriginProtection` with every allowed origin trusted, plus SameSite cookies. XSS: Templ escaping and a strict CSP (`script-src 'self'; style-src 'self'; form-action 'self' https:`).
+- Tokens, codes, cookies and secrets are never logged or returned. Auth errors show fixed messages, and panics give a generic 500 page with the stack trace only in the server log.
+- The outage simulation only affects the signed-in user's own provider and shows no internal details.
 
 ## Architecture
 
@@ -60,7 +118,8 @@ Example with a local Ollama: `LLM_PROVIDER=openai-compatible LLM_BASE_URL=http:/
 cmd/server            main: config → pool → migrations → reference data → HTTP server
 assets.go             go:embed of skills.json, migrations, seeds, static files
 internal/
-  config              env parsing + validation
+  config              env parsing + validation (fails fast on insecure production config)
+  auth                OIDC (Auth0) code+PKCE flow, identity mapping, server-side sessions
   database            pgx pool, transactional migration runner, Querier
   skills              validated Graph (parents ≠ prerequisites), import, topo sort
   profile             Skill DNA store (owner-scoped)
@@ -71,8 +130,8 @@ internal/
   llm                 Provider interface, OpenAI-compatible adapter, Disabled/Failing/Scripted
   agent               typed tool registry, bounded mentor loop, intent fallback
   app                 wiring
-  web, web/views      chi routes, handlers, Templ components (HTMX fragments)
-migrations/           001 profiles/skills/goals · 002 roadmaps/progress · 003 assignments/agent
+  web, web/views      chi routes, auth/proxy/rate-limit middleware, handlers, Templ components
+migrations/           001 profiles/skills/goals · 002 roadmaps/progress · 003 assignments/agent · 004 auth/theme
 seeds/                taxonomy.json (extensions + prerequisite edges) · goals.json (templates)
 ```
 
@@ -88,7 +147,7 @@ flowchart LR
   D --> PG[(PostgreSQL)]
 ```
 
-The domain packages never import `web`. The LLM never sees SQL, and it never gets to choose a user ID: tools take that ID from the signed session.
+The domain packages never import `web`. The LLM never sees SQL, and it never gets to choose a user ID: tools take that ID from the server-side session.
 
 ### Agent design
 
@@ -133,6 +192,9 @@ go vet ./...
 
 Each DB test creates and drops its own database (`internal/testdb`). Coverage includes:
 
+- Auth0 flow against an in-process fake OIDC provider: login, re-login, token rotation, bad nonce/audience/issuer/expiry, replayed or unbound state, cancelled login, open-redirect `next`, logout and revoked-token replay, expired sessions, demo accounts, cross-user isolation, and login rate limiting
+- session store (keyed hashes, sliding and absolute expiry, single-use login flows, race-safe identity linking), trusted-proxy handling, production config validation, and theme persistence across all pages
+
 - graph validation (duplicates, unknown parents, cycles), topological order, gap classification and coverage
 - replanning carry-over, the transition table, and concurrent duplicate completions (exactly one event)
 - the OpenAI adapter against `httptest` (retry, classification, timeout, cancellation, JSON-mode downgrade, no key leakage)
@@ -145,7 +207,7 @@ UI templates are Templ files. After editing a `.templ`, run `go run github.com/a
 
 ## Three-minute demo script
 
-1. **Profile**: open the demo → *My Skills* (PHP/Laravel developer; Go is Beginner).
+1. **Profile**: sign in with the demo account (or *Open the demo profile* in local mode) → *My Skills* (PHP/Laravel developer; Go is Beginner).
 2. **Gaps**: *Skill Intelligence*. Coverage 48%. Raise Docker to Expert and watch coverage drop; add Kubernetes.
 3. **Path**: *Generate roadmap*. Golang comes first because the other Go steps wait on it.
 4. **Progress**: complete milestone 1 → the toast names the next step → *Accept level*.
@@ -156,14 +218,16 @@ UI templates are Templ files. After editing a `.templ`, run `go run github.com/a
 
 - Evaluations never run code. The heuristic looks for rubric evidence keywords; the LLM review judges only the text. The UI says so on every evaluation.
 - Prerequisite edges and goal templates are curated by hand, and partial. They're transparent starting points, not an industry standard.
-- No accounts: a profile is tied to one browser by a signed cookie.
+- Profiles created before Auth0 (anonymous browser cookies) cannot be claimed by a signed-in account.
+- The rate limiter is in-memory, per instance; use a shared store before scaling out horizontally.
+- Light/Dark tokens use CSS `light-dark()` (Chrome/Edge 123+, Firefox 120+, Safari 17.5+).
 - Fallback replies only understand a fixed set of intents (gaps, progress, challenge, explain, evaluate, replan, generate).
 - No streaming of LLM output.
-- Not production-hardened: no rate limiting per user, and no audit retention policy.
+- No audit-log retention policy yet.
 
 ## Submission
 
-- Stack: **Go** (Go 1.27, chi, pgx v5, Templ, HTMX 2, PostgreSQL 17)
+- Stack: **Go** (Go 1.27, chi, pgx v5, Templ, HTMX 2, PostgreSQL 17, go-oidc + Auth0)
 - Repository URL / demo video: *to be added by the author*
 - Decision log: [.worklog/README.md](.worklog/README.md)
 - Agent configuration: [AGENTS.md](AGENTS.md)
