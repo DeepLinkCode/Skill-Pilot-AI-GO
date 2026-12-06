@@ -376,6 +376,14 @@ func suggestions(next *roadmap.Step) []string {
 	return append(out, "Replan my roadmap")
 }
 
+// lastSubmission pre-fills the editor with the latest saved solution so it can be refined.
+func lastSubmission(ev *assignments.Evaluation) string {
+	if ev == nil {
+		return ""
+	}
+	return ev.Content
+}
+
 func evalFor(m map[int64]assignments.Evaluation, id int64) *assignments.Evaluation {
 	if ev, ok := m[id]; ok {
 		return &ev

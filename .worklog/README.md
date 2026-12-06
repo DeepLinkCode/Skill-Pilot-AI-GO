@@ -179,18 +179,19 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 
 ### D16. One token-based theme system rendered by the server: Light, Dark and System
 
-- **When / area:** day 3 · interface, accessibility
-- **Context:** every page was hard-wired to dark. Users need Light, Dark and System modes that persist per account and don't flash on load, under a CSP that forbids inline scripts and styles.
-- **Options considered:** (a) a second stylesheet for light mode; (b) a JS snippet in `<head>` that reads `localStorage` (blocked by the CSP and can flash); (c) one stylesheet of design tokens using CSS `light-dark()`, with the server writing `<html data-theme>` from `users.theme`.
-- **Choice:** (c). `system` maps to `color-scheme: light dark`, so the OS decides with no script. The sidebar, Settings and sign-in switch posts `/theme`, which saves to the profile (or a cookie when signed out). Components use only tokens. I also added a CSS-only mobile menu, a skip link, focus styles and content-hashed asset URLs.
-- **Why:** one source of truth, no flash and no CSP exception, and the core flows are untouched (only templates and CSS changed). Trade-off: `light-dark()` needs a 2024+ browser.
-- **Agent's role:** the agent checked every page in both themes and at 390 px in the browser, and found the mobile overflow (a `1fr` track growing to fit a table) and stale cached CSS.
-- **Commits:** see `Decision: D16` trailers
+- **When / area / context:** day 3 · interface, accessibility. Every page was hard-wired to dark; users need Light, Dark and System modes that persist per account and don't flash on load, under a CSP without inline scripts or styles.
+- **Options considered:** (a) a second stylesheet for light mode; (b) a JS snippet in `<head>` reading `localStorage` (blocked by the CSP and can flash); (c) one stylesheet of tokens using CSS `light-dark()`, with the server writing `<html data-theme>` from `users.theme`.
+- **Choice / why / agent:** (c). `system` maps to `color-scheme: light dark`, so the OS decides with no script. The sidebar, Settings and sign-in switch posts `/theme` (saved to the profile, or a cookie when signed out). Components use only tokens; also a CSS-only mobile menu, skip link, focus styles and content-hashed asset URLs. One source of truth, no flash, no CSP exception, core flows untouched; `light-dark()` needs a 2024+ browser. The agent checked every page in both themes and at 390 px, fixing a mobile overflow and stale cached CSS. Commits: `Decision: D16` trailers.
 
 ### D17. Gemini compatibility: thought signatures, model fallback chain, Markdown replies
 
 - **When / area / context:** day 3 · agent setup, failure handling. With a real Gemini key every reply was a fallback: the model returned 503 "high demand", and tool loops then failed with HTTP 400 because Gemini's per-call `thought_signature` wasn't echoed back.
 - **Options / choice / why / agent:** (a) drop tools for Gemini; (b) a Gemini-only adapter; (c) **chosen**: keep the OpenAI-compatible adapter, echo each call's opaque `extra_content`, and add `LLM_FALLBACK_MODELS` (transient errors only, one retry each). Replies name the model, render via an escaping Markdown renderer, and the chat shows an animated "thinking" bubble. Core capabilities and the fallback label are unchanged. The agent traced the cause from the logs and Gemini's raw response. Commits: `Decision: D17`.
+
+### D18. Submissions follow their assignment across roadmap versions; one type scale
+
+- **When / area / context:** day 3 · data, interface. A user's solution "disappeared" after an evaluation: the editor was empty, the code was never shown, and after a replan (new step rows) the evaluations and the "passed" guard were attached to the superseded step.
+- **Options / choice / why / agent:** (a) copy submissions on replan; (b) **chosen**: a recursive `carried_from` lineage query that follows a step back while its assignment JSON is identical, so history is never duplicated or moved. Evaluations now return their submission, shown under the score and pre-filled for revision. CSS sizes moved to `--fs-*` tokens on a 16px base. The agent traced it to the replan model and checked 7 pages × 3 widths × 2 themes for overflow and text < 12px. Commits: `Decision: D18`.
 
 ## Anything else
 

@@ -174,7 +174,7 @@ templ StepCard(d StepData) {
 					hx-target={ "#eval-" + i64(st.ID) } hx-swap="innerHTML" hx-disabled-elt="find button" class="form">
 					<label>
 						Your solution (code or text)
-						<textarea name="content" rows="6" maxlength="20000" required placeholder="Paste your code and a short explanation…"></textarea>
+						<textarea name="content" rows="8" maxlength="20000" required spellcheck="false" placeholder="Paste your code and a short explanation…">{ lastSubmission(d.Eval) }</textarea>
 					</label>
 					<div class="row">
 						<button class="btn" type="submit">Submit for evaluation</button>
@@ -212,30 +212,48 @@ templ EvaluationView(ev assignments.Evaluation, st roadmap.Step) {
 		if ev.Notice != "" {
 			<p class="small alert warn">{ ev.Notice }</p>
 		}
+		if ev.Content != "" {
+			<details class="submission">
+				<summary>Your submitted solution · { when(ev.CreatedAt) }</summary>
+				<pre><code>{ ev.Content }</code></pre>
+			</details>
+		}
 		<div class="grid g3 small">
 			<div>
 				<h5 class="ok">Strengths</h5>
-				<ul>
-					for _, s := range ev.Strengths {
-						<li>{ s }</li>
-					}
-				</ul>
+				if len(ev.Strengths) == 0 {
+					<p class="muted">None.</p>
+				} else {
+					<ul>
+						for _, s := range ev.Strengths {
+							<li>{ s }</li>
+						}
+					</ul>
+				}
 			</div>
 			<div>
 				<h5 class="bad">Issues</h5>
-				<ul>
-					for _, s := range ev.Issues {
-						<li>{ s }</li>
-					}
-				</ul>
+				if len(ev.Issues) == 0 {
+					<p class="muted">None.</p>
+				} else {
+					<ul>
+						for _, s := range ev.Issues {
+							<li>{ s }</li>
+						}
+					</ul>
+				}
 			</div>
 			<div>
 				<h5 class="accent">Recommendations</h5>
-				<ul>
-					for _, s := range ev.Recommendations {
-						<li>{ s }</li>
-					}
-				</ul>
+				if len(ev.Recommendations) == 0 {
+					<p class="muted">None.</p>
+				} else {
+					<ul>
+						for _, s := range ev.Recommendations {
+							<li>{ s }</li>
+						}
+					</ul>
+				}
 			</div>
 		</div>
 		<p class="small"><strong>Next:</strong> { ev.NextAction }</p>

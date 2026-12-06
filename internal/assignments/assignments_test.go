@@ -40,8 +40,13 @@ func TestSubmitWithLLMFallbackAndDedup(t *testing.T) {
 	ev := assignments.NewEvaluator(pool, rs, func(context.Context, int64) llm.Provider { return scripted }, time.Second)
 
 	r1, err := ev.Submit(ctx, u.ID, step.ID, "package main\nfunc main() {}")
-	if err != nil || r1.Source != assignments.SourceLLM || !r1.Passed || r1.Model != "test-model" {
+	if err != nil || r1.Source != assignments.SourceLLM || !r1.Passed || r1.Model != "test-model" || r1.Content != "package main\nfunc main() {}" {
 		t.Fatalf("llm evaluation: %+v %v", r1, err)
+	}
+	// The submitted solution is stored and returned with the latest evaluation for the step.
+	latest, err := ev.LatestByStep(ctx, u.ID)
+	if err != nil || latest[step.ID].ID != r1.ID || latest[step.ID].Content != "package main\nfunc main() {}" {
+		t.Fatalf("latest: %+v %v", latest[step.ID], err)
 	}
 	// Identical resubmission returns the stored evaluation without another LLM call.
 	r2, err := ev.Submit(ctx, u.ID, step.ID, "  package main\nfunc main() {}  ")
@@ -76,5 +81,55 @@ func TestSubmitWithLLMFallbackAndDedup(t *testing.T) {
 	hist, _ := ev.History(ctx, u.ID, 10)
 	if len(hist) != 4 {
 		t.Fatalf("history: %d", len(hist))
+	}
+}
+
+// Replanning creates new step rows; submissions for an unchanged assignment must stay attached.
+func TestEvaluationsFollowCarriedSteps(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	g, _ := bootstrap.ReferenceData(ctx, pool)
+	ps := profile.NewStore(pool, g)
+	gs := goals.NewStore(pool, g)
+	rs := roadmap.NewService(pool, g, ps, gs)
+	u, _ := ps.Create(ctx, profile.Input{DisplayName: "Dev"}, false)
+	_, _ = gs.ActivateTemplate(ctx, u.ID, "go-backend")
+	v1, err := rs.Build(ctx, u.ID, "initial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := assignments.NewEvaluator(pool, rs, func(context.Context, int64) llm.Provider { return llm.Disabled{} }, time.Second)
+	old := v1.Steps[0]
+	r1, err := ev.Submit(ctx, u.ID, old.ID, "my solution v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE assignment_evaluations SET passed = true WHERE id = $1`, r1.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	v2, err := rs.Build(ctx, u.ID, "replan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var carried roadmap.Step
+	for _, st := range v2.Steps {
+		if st.SkillID == old.SkillID {
+			carried = st
+		}
+	}
+	if carried.ID == 0 || carried.ID == old.ID {
+		t.Fatalf("expected a new carried step, got %+v", carried)
+	}
+	latest, err := ev.LatestByStep(ctx, u.ID)
+	if err != nil || latest[carried.ID].ID != r1.ID || latest[carried.ID].StepID != carried.ID || latest[carried.ID].Content != "my solution v1" {
+		t.Fatalf("evaluation not carried to the new version: %+v %v", latest[carried.ID], err)
+	}
+	if ok, err := ev.HasPassed(ctx, u.ID, carried.ID); err != nil || !ok {
+		t.Fatalf("passing evaluation not recognised after replan: %v %v", ok, err)
+	}
+	other, _ := ps.Create(ctx, profile.Input{DisplayName: "Other"}, false)
+	if m, _ := ev.LatestByStep(ctx, other.ID); len(m) != 0 {
+		t.Fatalf("another user must not see these evaluations: %v", m)
 	}
 }

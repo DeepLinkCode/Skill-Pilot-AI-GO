@@ -46,6 +46,8 @@ type Evaluation struct {
 	Notice          string    `json:"notice,omitempty"`
 	Duplicate       bool      `json:"duplicate,omitempty"`
 	CreatedAt       time.Time `json:"-"`
+	// Content is the submitted solution this evaluation belongs to (owner-only; never sent to tools).
+	Content string `json:"-"`
 }
 
 // Evaluator evaluates submissions.
@@ -118,6 +120,7 @@ func (e *Evaluator) Submit(ctx context.Context, userID, stepID int64, content st
 		return ev, err
 	}
 	ev.StepID = stepID
+	ev.Content = content
 	return ev, err
 }
 
@@ -141,11 +144,27 @@ func (e *Evaluator) evaluate(ctx context.Context, userID int64, step roadmap.Ste
 	return h
 }
 
-// LatestByStep returns the newest evaluation per step for userID.
+// lineageCTE maps each step of userID's active roadmap ($1) to itself and to the earlier-version
+// steps it was carried over from, as long as the assignment stayed identical. Replanning creates
+// new step rows, so this keeps submitted work and its evaluations attached to the same assignment.
+const lineageCTE = `WITH RECURSIVE lineage (step_id, ancestor) AS (
+		SELECT st.id, st.id FROM learning_steps st JOIN learning_paths p ON p.id = st.path_id
+		WHERE p.user_id = $1 AND p.status = 'active'
+	UNION
+		SELECT l.step_id, cur.carried_from FROM lineage l
+		JOIN learning_steps cur ON cur.id = l.ancestor
+		JOIN learning_steps prev ON prev.id = cur.carried_from
+		WHERE prev.assignment = cur.assignment
+	)`
+
+// LatestByStep returns the newest evaluation per step of userID's active roadmap, including
+// work submitted for the same assignment in earlier roadmap versions. StepID is the active step.
 func (e *Evaluator) LatestByStep(ctx context.Context, userID int64) (map[int64]Evaluation, error) {
-	rows, err := e.pool.Query(ctx, `SELECT DISTINCT ON (s.step_id) `+evalCols+`
-		FROM assignment_evaluations ev JOIN assignment_submissions s ON s.id = ev.submission_id
-		WHERE s.user_id = $1 ORDER BY s.step_id, ev.created_at DESC`, userID)
+	rows, err := e.pool.Query(ctx, lineageCTE+` SELECT DISTINCT ON (l.step_id) `+evalColsFor("l.step_id")+`
+		FROM lineage l
+		JOIN assignment_submissions s ON s.step_id = l.ancestor AND s.user_id = $1
+		JOIN assignment_evaluations ev ON ev.submission_id = s.id
+		ORDER BY l.step_id, ev.created_at DESC, ev.id DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -157,12 +176,14 @@ func (e *Evaluator) LatestByStep(ctx context.Context, userID int64) (map[int64]E
 	return out, err
 }
 
-// HasPassed reports whether userID has a passing evaluation for stepID.
+// HasPassed reports whether userID has a passing evaluation for stepID, counting submissions for
+// the same assignment in earlier roadmap versions.
 func (e *Evaluator) HasPassed(ctx context.Context, userID, stepID int64) (bool, error) {
 	var ok bool
-	err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM assignment_evaluations ev
-		JOIN assignment_submissions s ON s.id = ev.submission_id
-		WHERE s.user_id = $1 AND s.step_id = $2 AND ev.passed)`, userID, stepID).Scan(&ok)
+	err := e.pool.QueryRow(ctx, lineageCTE+` SELECT EXISTS (SELECT 1 FROM lineage l
+		JOIN assignment_submissions s ON s.step_id = l.ancestor AND s.user_id = $1
+		JOIN assignment_evaluations ev ON ev.submission_id = s.id
+		WHERE l.step_id = $2 AND ev.passed)`, userID, stepID).Scan(&ok)
 	return ok, err
 }
 
@@ -178,13 +199,18 @@ func (e *Evaluator) History(ctx context.Context, userID int64, limit int) ([]Eva
 }
 
 const evalCols = `ev.id, ev.submission_id, s.step_id, ev.score, ev.passed, ev.strengths, ev.issues, ev.recommendations,
-	ev.next_action, ev.source, ev.model, ev.notice, ev.created_at`
+	ev.next_action, ev.source, ev.model, ev.notice, ev.created_at, s.content`
+
+// evalColsFor selects the evaluation columns, reporting stepCol as the step ID.
+func evalColsFor(stepCol string) string {
+	return strings.Replace(evalCols, "s.step_id", stepCol, 1)
+}
 
 func scanEval(r pgx.Row) (Evaluation, error) {
 	var ev Evaluation
 	var st, is, rc []byte
 	err := r.Scan(&ev.ID, &ev.SubmissionID, &ev.StepID, &ev.Score, &ev.Passed, &st, &is, &rc,
-		&ev.NextAction, &ev.Source, &ev.Model, &ev.Notice, &ev.CreatedAt)
+		&ev.NextAction, &ev.Source, &ev.Model, &ev.Notice, &ev.CreatedAt, &ev.Content)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ev, apperr.ErrNotFound
 	}
