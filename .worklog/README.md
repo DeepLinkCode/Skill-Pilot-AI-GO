@@ -36,10 +36,10 @@ The first command should list the commits for that decision. The second should s
 | | |
 |---|---|
 | Stack you built in | Go |
-| Interface (API, CLI, UI, other) | Server-rendered web UI (in progress) |
+| Interface (API, CLI, UI, other) | Server-rendered web UI (Templ + HTMX) plus a small JSON API (`/api/v1/*`) |
 | Coding agent(s) and model(s) | GitHub Copilot (VS Code Agent Mode) – Claude |
-| LLM used in the agent feature | Not yet implemented |
-| Extensions built, if any | None yet |
+| LLM used in the agent feature | Any OpenAI-compatible chat-completions model via `LLM_*` env vars (provider-agnostic). Verified with a scripted provider in tests and a local OpenAI-compatible stub; when none is configured, a clearly labelled deterministic fallback is used. |
+| Extensions built, if any | LLM outage simulation switch; versioned roadmap history with change summaries; rubric-based assignment evaluation with heuristic fallback; dependency map; JSON API |
 
 ## Decisions
 
@@ -52,7 +52,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (c). One binary; `internal/<domain>` packages hold logic with no HTTP imports; `internal/web` is the only presentation layer.
 - **Why:** keeps nearly all code in Go (an SPA would shift weight to JS), Templ gives type-checked components, HTMX gives dynamic UX without a build pipeline. Trade-off: a `templ generate` step and generated files in the repo.
 - **Agent's role:** the prompt I gave the agent prescribed chi/Templ/HTMX; the agent verified the current library versions (chi v5.5, templ v0.3.1118, pgx v5.13) before adopting them and proposed the package layout.
-- **Commits:** filled in after commit
+- **Commits:** `22e6fd1`
 - **Looking back:** —
 
 ### D2. PostgreSQL via pgx with a small embedded migration runner
@@ -64,7 +64,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** own runner: lexical order, one transaction per file, `pg_advisory_xact_lock` against concurrent starts.
 - **Why:** forward-only migrations are all an MVP needs; avoids a dependency tree with many DB drivers. Trade-off: no down-migrations or dirty-state recovery.
 - **Agent's role:** the agent compared the options, checked in pgx's source that argument-less `Exec` uses the simple protocol (so a multi-statement file runs in one call), and implemented the runner.
-- **Commits:** filled in after commit
+- **Commits:** `22e6fd1`
 - **Looking back:** —
 
 ### D3. Taxonomy parents stay categories; prerequisites are a separate curated edge set
@@ -76,7 +76,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (c). Official rows are imported unchanged with `source='official'`; extensions use IDs ≥ 10000 and `source='extension'`. A pure-Go `skills.Graph` validates the whole set (duplicate IDs/names, unknown parents, self-references, parent and prerequisite cycles) before any write, and the import is one transaction.
 - **Why:** (a) gives wrong orderings (Kotlin is not "after Android"); (b) makes the deterministic core non-deterministic. Trade-off: the prerequisite set is hand-curated and partial, which the UI states openly.
 - **Agent's role:** the agent checked `skills.json` for duplicates and dangling parents (none found), proposed separating category from prerequisite, and drafted the edge list.
-- **Commits:** filled in after commit
+- **Commits:** `592bfb1`
 - **Looking back:** —
 
 ### D4. Cookie-bound anonymous profiles instead of accounts; every query is owner-scoped
@@ -88,7 +88,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (c). "Start demo" creates a synthetic profile; "Create profile" makes an empty one. Every store method takes the `userID` from the verified cookie and filters by it; IDs in URLs are never trusted alone.
 - **Why:** real per-user isolation with ownership checks a reviewer can test, and no credentials to store. Trade-off: losing the cookie means losing access to the profile; no cross-device login.
 - **Agent's role:** the agent proposed (c) as a hackathon-sized middle ground and wrote ownership tests (user B cannot read or modify user A's goal/step).
-- **Commits:** filled in after commit
+- **Commits:** `7abd837`
 - **Looking back:** —
 
 ### D5. Deterministic gap analysis with implied prerequisite gaps; goals are editable copies of templates
@@ -100,7 +100,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (c), as a pure function `gaps.Analyze(graph, userLevels, requirements)`. Demo goals (AI Engineer, Go Backend, Full-Stack Go, AI Agent Engineer) are read-only templates in `seeds/goals.json`; choosing one copies it into a user-owned goal whose requirements can be edited.
 - **Why:** deterministic, unit-testable, and gives the LLM verified facts to explain rather than invent. Copying templates means edits never leak between users. Trade-off: template requirements are my own curated, transparent definitions, not an industry standard, and the UI says so.
 - **Agent's role:** the agent proposed the implied-prerequisite rule and the coverage metric (Σ min(current,target) / Σ target over explicit requirements).
-- **Commits:** filled in after commit
+- **Commits:** `7abd837`
 - **Looking back:** —
 
 ### D6. Roadmaps are immutable versions; replanning carries progress forward by skill
@@ -112,7 +112,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (c). The planner is a pure function (gaps → ordered step drafts via topological sort, ties broken by depth then gap size). On replan, a completed step is carried over as completed if its old target ≥ the new target; otherwise the new step starts from the old target. Carried steps keep their original content (only new skills get new content). A JSONB `change_summary` (kept / added / dropped / carried) is shown to the user. One partial unique index enforces a single active version per user.
 - **Why:** history is auditable and nothing is lost; the diff explains what changed and why. Trade-off: more rows, and steps reference skills rather than stable cross-version IDs (`carried_from` links them).
 - **Agent's role:** the agent proposed matching steps by skill and the "old target ≥ new target" rule for keeping a completion.
-- **Commits:** filled in after commit
+- **Commits:** `b8a12e1`
 - **Looking back:** —
 
 ### D7. Explicit progress state machine with prerequisite gating and idempotent transitions
@@ -124,7 +124,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (b). A step can't start until its in-path prerequisites are completed or skipped. A repeated transition to the current status is a no-op, and a stale expected status returns a conflict. Completion only suggests a skill-level increase; the user must accept it before their profile changes (`source='milestone'`).
 - **Why:** the rules are testable and the same for UI and agent; the profile is never changed without the user. Trade-off: slightly more friction (an explicit accept step).
 - **Agent's role:** the agent drafted the transition table and the "suggest, don't write" rule for skill levels.
-- **Commits:** filled in after commit
+- **Commits:** `b8a12e1`
 - **Looking back:** —
 
 ### D8. One bounded tool-calling agent over typed Go tools; the session decides identity
@@ -136,7 +136,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (c). Tools are built with a generic `newTool[In, Out]` that strict-decodes arguments (unknown fields rejected), validates them and calls the same domain services as the UI. The user ID always comes from the signed session, never from model arguments. The loop stops after `AGENT_MAX_TOOL_CALLS` executions. Every call (arguments, result, error, duration) is saved in `agent_runs` and shown in the chat. `update_progress` can only set `completed` if a passed evaluation exists for that step.
 - **Why:** one well-bounded agent is easier to test and explain than several; typed tools make bad model output an error, not an action. Trade-off: the model can't do anything the tools don't expose.
 - **Agent's role:** the agent designed the generic tool wrapper and the "completion needs a passed evaluation" guard. The prompt I gave it required a single agent and named the six tools.
-- **Commits:** filled in after commit
+- **Commits:** `903fc9d`
 - **Looking back:** —
 
 ### D9. Provider-agnostic LLM interface with bounded retries and a deterministic fallback that is clearly labelled
@@ -148,7 +148,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (b). The adapter classifies errors (timeout, rate-limited, unavailable, auth, bad request, invalid output), retries only transient ones with backoff (honouring `Retry-After`), and retries once without `response_format` if a provider rejects JSON mode. The agent has a total LLM budget. On failure *before* any tool ran, a keyword intent router calls the same tools and writes a templated answer. If tools already ran, they are not run again and their results are reported. Every reply is saved with `mode = llm | fallback` and the UI shows a badge plus the reason. Settings can simulate an outage, which runs the real error path.
 - **Why:** core flows stay deterministic; the LLM only adds value. The demo doesn't depend on credentials. Trade-off: fallback replies are less fluent and only understand a fixed set of intents.
 - **Agent's role:** the agent proposed not re-running side-effecting tools after a mid-loop failure, and the outage simulation for the demo.
-- **Commits:** filled in after commit
+- **Commits:** `903fc9d`
 - **Looking back:** —
 
 ### D10. Rubric-based assignment evaluation: validated LLM review, heuristic fallback, app-owned pass rule
@@ -160,7 +160,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (c). The model output must match `{score, passed, strengths, issues, recommendations, next_action}` with bounded lengths. The app recomputes `passed = score ≥ 70` and ignores the model's value. Identical resubmissions (same SHA-256) return the stored evaluation. A pass enables, but doesn't perform, completing the step. The UI labels results "AI review" or "Heuristic check — code not executed".
 - **Why:** structured and auditable; failures degrade gracefully. Trade-off: neither path proves the code runs, which the UI says on every evaluation.
 - **Agent's role:** the agent proposed recomputing `passed` server-side and deduplicating by content hash.
-- **Commits:** filled in after commit
+- **Commits:** `903fc9d`
 - **Looking back:** —
 
 ### D11. Server-rendered pages with HTMX fragment swaps; one handler set serves full pages and partials
@@ -172,27 +172,28 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (c). Forms are real `<form method="post">` elements with `hx-post`, so they also work without JS (the handler redirects on non-HTMX requests). A strict CSP (`script-src 'self'`) rules out inline scripts. The only custom JS is a ~40-line `app.js` for toasts and chat scroll. Go 1.25's `http.CrossOriginProtection` provides CSRF defence without tokens.
 - **Why:** one rendering path, no client state to sync, works without JS. Trade-off: each interaction is a server round trip, and some handlers re-render more than the minimum.
 - **Agent's role:** the agent chose progressive enhancement and the CrossOriginProtection middleware after checking it exists in the installed Go version's `net/http`.
-- **Commits:** filled in after commit
+- **Commits:** `e6a7a26`
 - **Looking back:** —
 
 ---
 
-### Example
-
-*Delete this example before you submit.*
-
-### D1. Use one shared formatter config instead of editor defaults
+### D12. Fresh repository history; starter docs kept under `docs/`
 
 - **When:** day 1
-- **Area:** tooling
-- **Context:** files written by the agent and by me were formatted differently, which made diffs noisy.
-- **Options considered:** rely on editor defaults; add a formatter with a config file in the repo.
-- **Choice:** a formatter with a config file, run before every commit.
-- **Why:** clean diffs make the agent's changes easier to review. Trade-off: one extra setup step.
-- **Agent's role:** I asked the agent to add the config and reformat the repo, then checked that only whitespace changed.
-- **Commits:** `a1b2c3d`, `e4f5a6b`
-- **Looking back:** same choice. I'd set it up before the first commit next time.
+- **Area:** tooling, repository
+- **Context:** I worked in a local clone of the starter repo, but the rules require building in my own repository with the first commit after kick-off.
+- **Options considered:** (a) commit on top of the upstream clone's history; (b) a new folder with a fresh repo; (c) re-initialise git in place and import the starter files unchanged as the first commit.
+- **Choice:** (c), chosen by me when the agent asked. The upstream `.git` was moved aside, not deleted. Later the starter `README.md` and `STACK_TIERS.md` moved to `docs/` so the root README can describe the project, and `skills.json` and the worklog template stayed in place.
+- **Why:** clean, auditable history that starts with the unchanged kit files. Trade-off: no link back to upstream history.
+- **Agent's role:** the agent noticed the clone still pointed at the upstream remote and asked how to proceed instead of committing there. I picked the option.
+- **Commits:** `195242c`; docs move in the commit tagged `Decision: D12`
+- **Looking back:** same choice.
 
+---
 ## Anything else
 
-Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
+- **Verified:** `go test ./...` with `REQUIRE_DB=1` against PostgreSQL 17 (all packages pass), `go vet ./...`, the Docker image build and run, a browser walk-through of the demo journey, and a live mentor round trip through the real OpenAI-compatible adapter against a local stub (tool call ? Go execution ? answer), plus the same request with the stub stopped (labelled fallback).
+- **Not verified:** a real hosted LLM (no key was used during development), and `go test -race` (needs cgo, unavailable on the Windows build machine).
+- **Shortcuts:** no accounts (signed-cookie profiles); curated, partial prerequisite edges and goal templates; evaluations never run code; the fallback mentor only understands fixed intents.
+- **Next:** sandboxed execution for Go submissions, streaming mentor replies, per-edge prerequisite levels, a UI for reviewing taxonomy extensions.
+- **Agent session logs:** VS Code Agent Mode keeps chat history in the editor; it is not stored in this repository. If it can be exported, the scrubbed log will be added under `.agent-logs/`.
