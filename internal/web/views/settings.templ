@@ -41,17 +41,54 @@ templ SettingsPage(c Chrome, d SettingsData) {
 						<button class="btn" type="submit">Turn outage simulation on</button>
 					}
 				</form>
-				<h3 class="section-title">Data</h3>
-				<p class="small muted">Your profile is bound to this browser by a signed cookie. Removing it deletes all your data.</p>
+				</article>
+		</section>
+		<section class="grid g2">
+			<article class="card">
+				<h2 class="card-title">Account</h2>
+				<dl class="kv">
+					<dt>Name</dt><dd>{ d.Profile.DisplayName }</dd>
+					if c.Email != "" {
+						<dt>Signed in as</dt><dd>{ c.Email }</dd>
+					}
+					<dt>Account type</dt>
+					<dd>
+						if d.Profile.IsDemo {
+							<span class="tag fallback">Demo · synthetic data</span>
+						} else {
+							<span class="tag met">Personal</span>
+						}
+					</dd>
+				</dl>
 				<div class="row">
-					<form method="post" action="/logout">
-						<button class="btn ghost" type="submit">Leave (keep data)</button>
+					<form method="post" action="/logout" hx-boost="false">
+						<button class="btn" type="submit">Sign out</button>
 					</form>
-					<form method="post" action="/profile/delete" hx-confirm="Delete your profile, roadmap and chat permanently?">
-						<button class="btn ghost danger" type="submit">Delete my data</button>
-					</form>
+					if d.Profile.IsDemo {
+						<form method="post" action="/settings/demo-reset" hx-boost="false" hx-confirm="Start over with a fresh demo profile? The current one is archived, not deleted.">
+							<button class="btn ghost" type="submit">Reset demo profile</button>
+						</form>
+					}
 				</div>
 			</article>
+			<article class="card danger-zone">
+				<h2 class="card-title">Delete my data</h2>
+				<p class="small muted">
+					Permanently deletes your profile, skills, goals, every roadmap version, progress, assessments and mentor history.
+					This cannot be undone.
+				</p>
+				if d.Errors["confirm"] != "" {
+					<p class="field-error">{ d.Errors["confirm"] }</p>
+				}
+				<form method="post" action="/profile/delete" hx-boost="false" class="form">
+					<label>
+						Type DELETE to confirm
+						<input name="confirm" autocomplete="off" required pattern="DELETE" aria-describedby="delete-help"/>
+					</label>
+					<small id="delete-help" class="muted">You will be signed out afterwards.</small>
+					<div><button class="btn danger" type="submit">Delete my data permanently</button></div>
+				</form>
+</article>
 		</section>
 	}
 }

@@ -1,12 +1,16 @@
+# Development: `docker compose up -d db` starts only PostgreSQL (host port 5433) for `go run` and tests.
+# Full stack:  `docker compose --profile app up -d --build` also builds and runs the app on :8080.
+# Configuration for the app comes from .env (never baked into the image); see .env.example.
 services:
   db:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: skillpilot
-      POSTGRES_PASSWORD: skillpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skillpilot}
       POSTGRES_DB: skillpilot
     ports:
-      - "5433:5432"
+      - "${DB_BIND:-127.0.0.1}:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,21 +20,35 @@ services:
       retries: 30
 
   app:
-    build: .
+    build:
+      context: .
+      args:
+        VERSION: ${APP_VERSION:-dev}
+    image: skillpilot-ai:${APP_VERSION:-latest}
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: postgres://skillpilot:skillpilot@db:5432/skillpilot?sslmode=disable
+      # The container always talks to the compose database service.
+      DATABASE_URL: postgres://skillpilot:${POSTGRES_PASSWORD:-skillpilot}@db:5432/skillpilot?sslmode=disable
       HTTP_ADDR: ":8080"
-      LLM_PROVIDER: ${LLM_PROVIDER:-none}
-      LLM_BASE_URL: ${LLM_BASE_URL:-}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-}
-      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-30}
-      SESSION_SECRET: ${SESSION_SECRET:-}
     ports:
-      - "8080:8080"
+      - "${APP_BIND:-0.0.0.0}:8080:8080"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 25s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     profiles: ["app"]
 
 volumes:

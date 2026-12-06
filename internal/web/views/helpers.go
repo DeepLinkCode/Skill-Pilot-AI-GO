@@ -24,6 +24,33 @@ type Chrome struct {
 	User   profile.Profile
 	AI     AIStatus
 	Flash  string
+	Theme  string
+	Path   string
+	Email  string
+}
+
+// Notice is a message shown on the sign-in page; Level is "info" or "error".
+type Notice struct {
+	Level string
+	Text  string
+}
+
+// LoginData feeds the public sign-in page.
+type LoginData struct {
+	Theme    string
+	Local    bool
+	Next     string
+	AI       AIStatus
+	Notice   Notice
+	Provider string
+}
+
+// themeAttr normalises a stored theme for the data-theme attribute.
+func themeAttr(t string) string {
+	if profile.ValidTheme(t) {
+		return t
+	}
+	return profile.ThemeSystem
 }
 
 // AIStatus describes the mentor's LLM configuration for display.
@@ -360,4 +387,28 @@ func statusFor(r gaps.Result, skillID int) gaps.Status {
 		}
 	}
 	return gaps.StatusMissing
+}
+
+func colorSchemeMeta(t string) string {
+	switch themeAttr(t) {
+	case profile.ThemeLight:
+		return "light"
+	case profile.ThemeDark:
+		return "dark"
+	}
+	return "light dark"
+}
+
+func ariaCurrent(active bool) string {
+	if active {
+		return "page"
+	}
+	return "false"
+}
+
+func noticeRole(level string) string {
+	if level == "error" {
+		return "alert"
+	}
+	return "status"
 }

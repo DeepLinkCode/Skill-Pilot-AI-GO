@@ -6,42 +6,12 @@ import (
 	"strings"
 
 	"skillpilot/internal/apperr"
-	"skillpilot/internal/demo"
 	"skillpilot/internal/goals"
 	"skillpilot/internal/profile"
 	"skillpilot/internal/roadmap"
 	"skillpilot/internal/skills"
 	"skillpilot/internal/web/views"
 )
-
-func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, views.Landing(s.aiStatus(false)))
-}
-
-func (s *Server) startDemo(w http.ResponseWriter, r *http.Request) {
-	p, err := demo.Create(r.Context(), s.Profiles, s.Goals)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.sessions.set(w, p.ID)
-	redirect(w, r, "/?flash=Demo+profile+ready")
-}
-
-func (s *Server) startProfile(w http.ResponseWriter, r *http.Request) {
-	p, err := s.Profiles.Create(r.Context(), profile.Input{DisplayName: r.PostFormValue("display_name")}, false)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.sessions.set(w, p.ID)
-	redirect(w, r, "/skills?flash=Profile+created.+Add+your+skills")
-}
-
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	s.sessions.clear(w)
-	redirect(w, r, "/")
-}
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -166,13 +136,19 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, views.ProfileForm(p, nil))
 }
 
+// deleteProfile deletes the signed-in user's own profile and everything that belongs to it,
+// including the identity link and sessions (ON DELETE CASCADE), then signs out.
 func (s *Server) deleteProfile(w http.ResponseWriter, r *http.Request) {
+	if r.PostFormValue("confirm") != "DELETE" {
+		s.fail(w, r, apperr.Invalid("confirm", "type DELETE to confirm"))
+		return
+	}
 	if err := s.Profiles.Delete(r.Context(), uid(r)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.sessions.clear(w)
-	redirect(w, r, "/")
+	s.redirectAfterSignOut(w, r, "deleted")
 }
 
 func (s *Server) intelData(r *http.Request) (views.Chrome, views.IntelData, error) {

@@ -2,41 +2,14 @@
 
 Record the decisions that shaped your solution, and why you made them. Pick real choices you had to weigh, not every small step. Judges and reviewers read this alongside your code, demo and agent files.
 
-Keep it short: a few lines per field is enough. Don't put your name or other personal details in this file.
-
-## Linking decisions to your git history
-
-Every decision must be traceable in your commits. Follow these three rules:
-
-1. **Give each decision an ID**: `D1`, `D2`, `D3`, and so on, in the order you make them.
-2. **Log it when you make it.** Add the entry to this file in the same commit as the first code that carries the decision out, or in an earlier commit. Don't write the log at the end.
-3. **Tag every commit that carries the decision out** with a trailer on the last line of the commit message:
-
-   ```
-   Add retry wrapper for outbound HTTP calls
-
-   Decision: D4
-   ```
-
-   A commit that carries out more than one decision gets one trailer line per decision.
-
-Don't squash, rebase or force-push your history, because that removes the link between this log and your code.
-
-Check your links before you submit:
-
-```
-git log --grep="Decision: D4" --oneline
-git log --oneline -- .worklog/README.md
-```
-
-The first command should list the commits for that decision. The second should show this file growing over the five days, not appearing in one commit at the end.
+Keep it short: a few lines per field is enough. Don't put your name or other personal details in this file. Decisions are linked to commits by `Decision: Dn` trailers (check with `scripts/verify-worklog.ps1`).
 
 ## About your build
 
 | | |
 |---|---|
 | Stack you built in | Go |
-| Interface (API, CLI, UI, other) | Server-rendered web UI (Templ + HTMX) plus a small JSON API (`/api/v1/*`) |
+| Interface (API, CLI, UI, other) | Server-rendered web UI (Templ + HTMX) plus a small JSON API (`/api/v1/*`); Auth0 sign-in from day 2 |
 | Coding agent(s) and model(s) | GitHub Copilot (VS Code Agent Mode) – Claude |
 | LLM used in the agent feature | Any OpenAI-compatible chat-completions model via `LLM_*` env vars (provider-agnostic). Verified with a scripted provider in tests and a local OpenAI-compatible stub; when none is configured, a clearly labelled deterministic fallback is used. |
 | Extensions built, if any | LLM outage simulation switch; versioned roadmap history with change summaries; rubric-based assignment evaluation with heuristic fallback; dependency map; JSON API |
@@ -53,7 +26,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** keeps nearly all code in Go (an SPA would shift weight to JS), Templ gives type-checked components, HTMX gives dynamic UX without a build pipeline. Trade-off: a `templ generate` step and generated files in the repo.
 - **Agent's role:** the prompt I gave the agent prescribed chi/Templ/HTMX; the agent verified the current library versions (chi v5.5, templ v0.3.1118, pgx v5.13) before adopting them and proposed the package layout.
 - **Commits:** `22e6fd1`
-- **Looking back:** —
 
 ### D2. PostgreSQL via pgx with a small embedded migration runner
 
@@ -65,7 +37,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** forward-only migrations are all an MVP needs; avoids a dependency tree with many DB drivers. Trade-off: no down-migrations or dirty-state recovery.
 - **Agent's role:** the agent compared the options, checked in pgx's source that argument-less `Exec` uses the simple protocol (so a multi-statement file runs in one call), and implemented the runner.
 - **Commits:** `22e6fd1`
-- **Looking back:** —
 
 ### D3. Taxonomy parents stay categories; prerequisites are a separate curated edge set
 
@@ -77,7 +48,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** (a) gives wrong orderings (Kotlin is not "after Android"); (b) makes the deterministic core non-deterministic. Trade-off: the prerequisite set is hand-curated and partial, which the UI states openly.
 - **Agent's role:** the agent checked `skills.json` for duplicates and dangling parents (none found), proposed separating category from prerequisite, and drafted the edge list.
 - **Commits:** `592bfb1`
-- **Looking back:** —
 
 ### D4. Cookie-bound anonymous profiles instead of accounts; every query is owner-scoped
 
@@ -89,7 +59,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** real per-user isolation with ownership checks a reviewer can test, and no credentials to store. Trade-off: losing the cookie means losing access to the profile; no cross-device login.
 - **Agent's role:** the agent proposed (c) as a hackathon-sized middle ground and wrote ownership tests (user B cannot read or modify user A's goal/step).
 - **Commits:** `7abd837`
-- **Looking back:** —
 
 ### D5. Deterministic gap analysis with implied prerequisite gaps; goals are editable copies of templates
 
@@ -101,7 +70,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** deterministic, unit-testable, and gives the LLM verified facts to explain rather than invent. Copying templates means edits never leak between users. Trade-off: template requirements are my own curated, transparent definitions, not an industry standard, and the UI says so.
 - **Agent's role:** the agent proposed the implied-prerequisite rule and the coverage metric (Σ min(current,target) / Σ target over explicit requirements).
 - **Commits:** `7abd837`
-- **Looking back:** —
 
 ### D6. Roadmaps are immutable versions; replanning carries progress forward by skill
 
@@ -113,7 +81,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** history is auditable and nothing is lost; the diff explains what changed and why. Trade-off: more rows, and steps reference skills rather than stable cross-version IDs (`carried_from` links them).
 - **Agent's role:** the agent proposed matching steps by skill and the "old target ≥ new target" rule for keeping a completion.
 - **Commits:** `b8a12e1`
-- **Looking back:** —
 
 ### D7. Explicit progress state machine with prerequisite gating and idempotent transitions
 
@@ -125,7 +92,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** the rules are testable and the same for UI and agent; the profile is never changed without the user. Trade-off: slightly more friction (an explicit accept step).
 - **Agent's role:** the agent drafted the transition table and the "suggest, don't write" rule for skill levels.
 - **Commits:** `b8a12e1`
-- **Looking back:** —
 
 ### D8. One bounded tool-calling agent over typed Go tools; the session decides identity
 
@@ -137,7 +103,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** one well-bounded agent is easier to test and explain than several; typed tools make bad model output an error, not an action. Trade-off: the model can't do anything the tools don't expose.
 - **Agent's role:** the agent designed the generic tool wrapper and the "completion needs a passed evaluation" guard. The prompt I gave it required a single agent and named the six tools.
 - **Commits:** `903fc9d`
-- **Looking back:** —
 
 ### D9. Provider-agnostic LLM interface with bounded retries and a deterministic fallback that is clearly labelled
 
@@ -149,7 +114,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** core flows stay deterministic; the LLM only adds value. The demo doesn't depend on credentials. Trade-off: fallback replies are less fluent and only understand a fixed set of intents.
 - **Agent's role:** the agent proposed not re-running side-effecting tools after a mid-loop failure, and the outage simulation for the demo.
 - **Commits:** `903fc9d`
-- **Looking back:** —
 
 ### D10. Rubric-based assignment evaluation: validated LLM review, heuristic fallback, app-owned pass rule
 
@@ -161,7 +125,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** structured and auditable; failures degrade gracefully. Trade-off: neither path proves the code runs, which the UI says on every evaluation.
 - **Agent's role:** the agent proposed recomputing `passed` server-side and deduplicating by content hash.
 - **Commits:** `903fc9d`
-- **Looking back:** —
 
 ### D11. Server-rendered pages with HTMX fragment swaps; one handler set serves full pages and partials
 
@@ -173,9 +136,6 @@ The first command should list the commits for that decision. The second should s
 - **Why:** one rendering path, no client state to sync, works without JS. Trade-off: each interaction is a server round trip, and some handlers re-render more than the minimum.
 - **Agent's role:** the agent chose progressive enhancement and the CrossOriginProtection middleware after checking it exists in the installed Go version's `net/http`.
 - **Commits:** `e6a7a26`
-- **Looking back:** —
-
----
 
 ### D12. Fresh repository history; starter docs kept under `docs/`
 
@@ -189,11 +149,43 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** `195242c` (starter import), `f3c7356`
 - **Looking back:** same choice.
 
----
+### D13. Auth0 sign-in with server-side sessions; identity is (iss, sub)
+
+- **When:** day 2
+- **Area:** security, architecture
+- **Context:** day 2 turns the cookie-bound profiles of D4 into real multi-user accounts. Secrets must stay on the server, and every existing core flow must keep working unchanged.
+- **Options considered:** (a) Auth0 SDK for SPAs with tokens in the browser; (b) the existing signed user-ID cookie plus an OIDC login; (c) Authorization Code + PKCE on the server (go-oidc + x/oauth2), an opaque random session token in an HttpOnly cookie, and only its HMAC stored in `auth_sessions`.
+- **Choice:** (c). State, nonce and the PKCE verifier are stored server-side, single-use and bound to the browser by a short-lived cookie. The ID token's signature, issuer, audience, expiry and nonce are checked, then all tokens are discarded. Profiles are linked through `user_identities (issuer, subject)`, never by email. Sessions have an idle timeout and an absolute one, the token is rotated on login, and logout revokes the row and calls Auth0 `/v2/logout`. All pages need a session; the API returns 401.
+- **Why:** sessions can be revoked and nothing usable leaks from the database or the browser. Domain stores already filter by `userID`, so isolation comes for free. Trade-off: a database read per request, and one new dependency (go-oidc).
+- **Agent's role:** the agent tested the whole flow against an in-process fake OIDC provider (bad nonce, audience, issuer, expiry, replayed state, cancelled login, open-redirect `next`).
+- **Commits:** see `Decision: D13` trailers
+
+### D14. Old profiles stay unlinked; demo accounts are opt-in Auth0 users
+
+- **When:** day 2
+- **Area:** data, migration
+- **Context:** the database already held anonymous cookie profiles and demo profiles. The demo must keep working, but must never be handed to a real account by mistake.
+- **Options considered:** (a) assign old profiles to whoever signs in first; (b) delete them; (c) leave them in place without an identity, so no account can reach them.
+- **Choice:** (c), using an additive migration (004) that changes no rows. A first sign-in creates a new, empty profile. Accounts listed in `DEMO_ACCOUNTS` (verified email or exact `auth0|id`) instead get the synthetic demo profile. "Reset demo" links a fresh copy and keeps the old one. Anonymous `/demo` and `/start` exist only when no identity provider is configured (development).
+- **Why:** no data is lost or misassigned. Trade-off: pre-day-2 anonymous profiles cannot be claimed.
+- **Agent's role:** the agent proposed linking demo accounts by verified email or subject, and the archive-on-reset rule.
+- **Commits:** see `Decision: D14` trailers
+
+### D15. One instance for localhost and the HTTPS proxy; strict production config
+
+- **When:** day 2
+- **Area:** deployment, security
+- **Context:** the same container must serve `http://localhost:8080` and the public HTTPS domain behind nginx over Tailscale. OAuth callbacks, cookies and redirects all depend on the origin the browser used.
+- **Options considered:** (a) always trust `X-Forwarded-*`; (b) hard-code the public domain; (c) an allow-list of origins (`APP_BASE_URL`, `APP_ALLOWED_ORIGINS`), with forwarded headers honoured only from `TRUSTED_PROXIES`.
+- **Choice:** (c). The callback and logout URLs follow the request's allowed origin. With `APP_ENV=production` startup fails without Auth0, a 32+ character `SESSION_SECRET`, an https base URL and Secure cookies. Production also redirects unknown origins to the canonical URL, sends HSTS, rate-limits sign-in per IP and LLM calls per user, logs JSON, and shows generic error pages. The health check hides config, and the container runs as non-root on a read-only filesystem with a `healthcheck` subcommand.
+- **Why:** spoofed headers from untrusted peers are ignored, and a misconfigured deploy fails loudly instead of silently running insecure. Trade-off: every origin must also be registered in Auth0, and the in-memory rate limiter is per instance.
+- **Agent's role:** the agent probed the live proxy first (Tailscale peer, `X-Forwarded-Proto: https`) and found Docker Desktop reports host traffic as the bridge gateway.
+- **Commits:** see `Decision: D15` trailers
+
 ## Anything else
 
-- **Verified:** `go test ./...` with `REQUIRE_DB=1` against PostgreSQL 17 (all packages pass), `go vet ./...`, the Docker image build and run, a browser walk-through of the demo journey, and a live mentor round trip through the real OpenAI-compatible adapter against a local stub (tool call ? Go execution ? answer), plus the same request with the stub stopped (labelled fallback).
+- **Verified:** `REQUIRE_DB=1 go test ./...` and `go vet ./...` (all pass), Docker build and run, browser walk-throughs, a mentor round trip through the OpenAI-compatible adapter against a local stub plus the labelled fallback with it stopped, and (day 2) the Auth0 flow against a fake OIDC provider in tests.
 - **Not verified:** a real hosted LLM (no key was used during development), and `go test -race` (needs cgo, unavailable on the Windows build machine).
-- **Shortcuts:** no accounts (signed-cookie profiles); curated, partial prerequisite edges and goal templates; evaluations never run code; the fallback mentor only understands fixed intents.
+- **Shortcuts:** curated, partial prerequisite edges and goal templates; evaluations never run code; the fallback mentor only understands fixed intents.
 - **Next:** sandboxed execution for Go submissions, streaming mentor replies, per-edge prerequisite levels, a UI for reviewing taxonomy extensions.
 - **Agent session logs:** VS Code Agent Mode keeps chat history in the editor; it is not stored in this repository. If it can be exported, the scrubbed log will be added under `.agent-logs/`.

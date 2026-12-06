@@ -10,6 +10,7 @@ import (
 
 	"skillpilot/internal/agent"
 	"skillpilot/internal/assignments"
+	"skillpilot/internal/auth"
 	"skillpilot/internal/config"
 	"skillpilot/internal/goals"
 	"skillpilot/internal/llm"
@@ -30,6 +31,9 @@ type App struct {
 	Assignments *assignments.Evaluator
 	Mentor      *agent.Mentor
 	Provider    llm.Provider
+	Auth        *auth.Store
+	// OIDC is nil when Config.Auth.Mode is local (development without an identity provider).
+	OIDC *auth.OIDC
 }
 
 // New builds the application from its dependencies. base is the configured LLM
@@ -37,6 +41,11 @@ type App struct {
 func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, g *skills.Graph, base llm.Provider) *App {
 	a := &App{Config: cfg, Log: log, Pool: pool, Graph: g, Provider: base}
 	a.Profiles = profile.NewStore(pool, g)
+	a.Auth = auth.NewStore(pool, cfg.SessionSecret)
+	if cfg.Auth.Mode == config.AuthAuth0 {
+		a.OIDC = auth.NewOIDC(auth.OIDCConfig{Issuer: cfg.Auth.IssuerURL(), ClientID: cfg.Auth.ClientID,
+			ClientSecret: cfg.Auth.ClientSecret, Scopes: cfg.Auth.Scopes})
+	}
 	a.Goals = goals.NewStore(pool, g)
 	a.Roadmaps = roadmap.NewService(pool, g, a.Profiles, a.Goals)
 	a.Assignments = assignments.NewEvaluator(pool, a.Roadmaps, a.ProviderFor, cfg.LLM.Timeout*2)

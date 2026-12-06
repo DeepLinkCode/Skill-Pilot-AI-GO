@@ -31,7 +31,14 @@ type client struct {
 	c   *http.Client
 }
 
+// newServer starts the app in local (development) sign-in mode.
 func newServer(t *testing.T, provider llm.Provider) (*httptest.Server, *app.App) {
+	return newServerWith(t, provider, nil)
+}
+
+// newServerWith starts the app with extra environment variables. The listener is created first,
+// so env values may reference its URL through the "{srv}" placeholder.
+func newServerWith(t *testing.T, provider llm.Provider, env map[string]string) (*httptest.Server, *app.App) {
 	t.Helper()
 	pool := testdb.New(t)
 	ctx := context.Background()
@@ -39,14 +46,22 @@ func newServer(t *testing.T, provider llm.Provider) (*httptest.Server, *app.App)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.LoadFrom(func(string) string { return "" })
+	srv := httptest.NewUnstartedServer(nil)
+	base := "http://" + srv.Listener.Addr().String()
+	cfg, err := config.LoadFrom(func(k string) string {
+		if k == "APP_BASE_URL" {
+			return base
+		}
+		return strings.ReplaceAll(env[k], "{srv}", base)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.LLM.Timeout = 2 * time.Second
 	a := app.New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, g, provider)
 	static, _ := fs.Sub(skillpilot.Static, "web/static")
-	srv := httptest.NewServer(web.New(a, static, false).Routes())
+	srv.Config.Handler = web.New(a, static).Routes()
+	srv.Start()
 	t.Cleanup(srv.Close)
 	return srv, a
 }
@@ -111,14 +126,29 @@ func TestHealthAndLanding(t *testing.T) {
 	c := newClient(t, srv)
 	res, body := c.get("/healthz")
 	expect(t, res, body, 200, `"database":"ok"`)
-	res, body = c.get("/")
-	expect(t, res, body, 200, "Open the demo profile")
+	if strings.Contains(body, "llm") {
+		t.Fatal("health check must not reveal configuration")
+	}
+	res, body = c.get("/login")
+	expect(t, res, body, 200, "Open the demo profile", `data-theme="system"`)
+	for _, p := range []string{"/", "/skills", "/intel", "/roadmap", "/mentor", "/progress", "/settings"} {
+		res, _ = c.get(p)
+		if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), "/login") {
+			t.Fatalf("anonymous %s must redirect to /login, got %d %s", p, res.StatusCode, res.Header.Get("Location"))
+		}
+	}
 	res, _ = c.get("/roadmap")
-	if res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("unauthenticated page must redirect, got %d", res.StatusCode)
+	if loc := res.Header.Get("Location"); loc != "/login?next=%2Froadmap" {
+		t.Fatalf("redirect must keep the requested page: %s", loc)
 	}
 	res, body = c.get("/api/v1/gaps")
-	expect(t, res, body, 401)
+	expect(t, res, body, 401, "authentication required")
+	res, body = c.post("/roadmap/build", url.Values{})
+	if res.StatusCode != http.StatusNoContent || !strings.HasPrefix(res.Header.Get("HX-Redirect"), "/login") {
+		t.Fatalf("anonymous HTMX POST must be sent to login, got %d", res.StatusCode)
+	}
+	res, body = c.get("/no-such-page")
+	expect(t, res, body, 404, "does not exist")
 }
 
 // TestDemoJourney walks the full five-capability demo through HTTP.
@@ -248,10 +278,10 @@ func TestTamperedCookieAndCrossOrigin(t *testing.T) {
 	srv, _ := newServer(t, llm.Disabled{})
 	c := newClient(t, srv)
 	u, _ := url.Parse(srv.URL)
-	c.c.Jar.SetCookies(u, []*http.Cookie{{Name: "sp_session", Value: "1.forged"}})
+	c.c.Jar.SetCookies(u, []*http.Cookie{{Name: "sp_sid", Value: "forged-token"}, {Name: "sp_session", Value: "1.forged"}})
 	res, _ := c.get("/skills")
-	if res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("forged cookie must not authenticate, got %d", res.StatusCode)
+	if res.StatusCode != http.StatusSeeOther || !strings.Contains(res.Header.Get("Location"), "m=expired") {
+		t.Fatalf("forged cookie must not authenticate, got %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/demo", nil)
 	req.Header.Set("Sec-Fetch-Site", "cross-site")

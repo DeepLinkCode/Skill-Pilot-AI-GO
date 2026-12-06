@@ -22,6 +22,8 @@ See README "Architecture". Rules:
 - `internal/<domain>` packages must not import `internal/web`.
 - Pure logic (`gaps.Analyze`, `roadmap.Plan`, `roadmap.Replan`, `roadmap.CheckTransition`) stays free of I/O.
 - Store methods take `userID` first and filter by it; return `apperr.ErrNotFound` for foreign rows.
+- The user ID only ever comes from the server-side session (`internal/auth`); identities are matched by (issuer, subject), never email.
+- Never log or return tokens, codes, secrets or cookie values. Auth failures show fixed messages from `loginMessages`.
 - Multi-row writes use `pgx.BeginFunc`. SQL is parameterised; never build SQL from input.
 - New tools: `newTool[In, Out]` in `internal/agent/domain_tools.go`, with a strict JSON schema, a `Validate()` on the input, and tests.
 
@@ -30,6 +32,7 @@ See README "Architecture". Rules:
 - `gofmt`, `go vet ./...` clean. Errors are wrapped with context; user-facing messages come from `web.statusFor` / `llm.UserMessage`.
 - After editing `.templ` files: `go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate`, and commit the generated files.
 - CSP is `script-src 'self'; style-src 'self'`: no inline scripts, styles or `hx-on`.
+- Production config must fail at startup rather than fall back to insecure defaults (`config.LoadFrom`).
 - Migrations are forward-only, numbered `NNN_name.sql`, and run in one transaction each.
 
 ## Testing

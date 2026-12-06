@@ -19,6 +19,16 @@ import (
 // Learning styles accepted by the profile.
 var LearningStyles = []string{"hands-on", "reading", "video", "mixed"}
 
+// Theme preferences. ThemeSystem follows the operating system's light/dark setting.
+const (
+	ThemeSystem = "system"
+	ThemeLight  = "light"
+	ThemeDark   = "dark"
+)
+
+// ValidTheme reports whether t is a supported theme preference.
+func ValidTheme(t string) bool { return t == ThemeSystem || t == ThemeLight || t == ThemeDark }
+
 // Profile is a developer's professional profile.
 type Profile struct {
 	ID              int64
@@ -30,6 +40,7 @@ type Profile struct {
 	LearningStyle   string
 	IsDemo          bool
 	SimulateFailure bool
+	Theme           string
 	ActiveGoalID    *int64
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
@@ -112,12 +123,12 @@ func NewStore(pool *pgxpool.Pool, graph *skills.Graph) *Store {
 }
 
 const profileCols = `id, display_name, job_title, experience_years, career_goal, hours_per_week,
-	learning_style, is_demo, simulate_llm_failure, active_goal_id, created_at, updated_at`
+	learning_style, is_demo, simulate_llm_failure, theme, active_goal_id, created_at, updated_at`
 
 func scanProfile(row pgx.Row) (Profile, error) {
 	var p Profile
 	err := row.Scan(&p.ID, &p.DisplayName, &p.JobTitle, &p.ExperienceYears, &p.CareerGoal,
-		&p.HoursPerWeek, &p.LearningStyle, &p.IsDemo, &p.SimulateFailure, &p.ActiveGoalID, &p.CreatedAt, &p.UpdatedAt)
+		&p.HoursPerWeek, &p.LearningStyle, &p.IsDemo, &p.SimulateFailure, &p.Theme, &p.ActiveGoalID, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, apperr.ErrNotFound
 	}
@@ -248,6 +259,19 @@ func (s *Store) SetSimulateFailure(ctx context.Context, userID int64, on bool) e
 }
 
 // Delete removes userID and all owned data (cascade).
+// SetTheme stores userID's theme preference.
+func (s *Store) SetTheme(ctx context.Context, userID int64, theme string) error {
+	if !ValidTheme(theme) {
+		return apperr.Invalid("theme", "choose light, dark or system")
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE users SET theme = $2, updated_at = now() WHERE id = $1`, userID, theme)
+	if err == nil && tag.RowsAffected() == 0 {
+		return apperr.ErrNotFound
+	}
+	return err
+}
+
+// Delete removes userID's profile and, through ON DELETE CASCADE, all of its data.
 func (s *Store) Delete(ctx context.Context, userID int64) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID)
 	return err

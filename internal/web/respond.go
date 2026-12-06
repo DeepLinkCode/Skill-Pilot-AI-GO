@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"skillpilot/internal/apperr"
+	"skillpilot/internal/config"
 	"skillpilot/internal/web/views"
 )
 
@@ -110,12 +111,34 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("HX-Reswap", "none")
 		w.WriteHeader(code)
 	default:
-		if code == http.StatusNotFound && r.Method == http.MethodGet {
-			http.NotFound(w, r)
+		if r.Method == http.MethodGet {
+			s.errorPage(w, r, code, msg)
 			return
 		}
 		back(w, r, "/", msg)
 	}
+}
+
+// errorPage renders a branded error page without internal details.
+func (s *Server) errorPage(w http.ResponseWriter, r *http.Request, code int, msg string) {
+	w.Header().Set("Cache-Control", "no-store")
+	s.render(w, r, code, views.ErrorPage(s.theme(r), code, http.StatusText(code), msg))
+}
+
+func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
+	if isJSON(r) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found."})
+		return
+	}
+	s.errorPage(w, r, http.StatusNotFound, "The page you are looking for does not exist.")
+}
+
+func (s *Server) methodNotAllowed(w http.ResponseWriter, r *http.Request) {
+	if isJSON(r) {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed."})
+		return
+	}
+	s.errorPage(w, r, http.StatusMethodNotAllowed, "That action is not available here.")
 }
 
 func pathInt64(r *http.Request, name string) (int64, error) {
@@ -156,7 +179,14 @@ func (s *Server) chrome(r *http.Request, title, active string) (views.Chrome, er
 	if err != nil {
 		return views.Chrome{}, err
 	}
-	return views.Chrome{Title: title, Active: active, User: p, AI: s.aiStatus(p.SimulateFailure), Flash: truncate(r.URL.Query().Get("flash"), 200)}, nil
+	c := views.Chrome{Title: title, Active: active, User: p, AI: s.aiStatus(p.SimulateFailure),
+		Flash: truncate(r.URL.Query().Get("flash"), 200), Theme: p.Theme, Path: r.URL.Path}
+	if s.Config.Auth.Mode == config.AuthAuth0 {
+		if id, err := s.Auth.IdentityOf(r.Context(), p.ID); err == nil {
+			c.Email = id.Email
+		}
+	}
+	return c, nil
 }
 
 func (s *Server) aiStatus(simulated bool) views.AIStatus {

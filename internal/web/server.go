@@ -5,14 +5,18 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
 	"skillpilot/internal/app"
+	"skillpilot/internal/apperr"
+	"skillpilot/internal/config"
 )
 
 // Server holds handler dependencies.
@@ -20,35 +24,61 @@ type Server struct {
 	*app.App
 	static   fs.FS
 	sessions sessions
+	// loginLimit guards sign-in endpoints per IP; llmLimit guards LLM-backed endpoints per user.
+	loginLimit, llmLimit *rateLimiter
 }
 
-// New creates a Server. secure marks the session cookie Secure (use behind HTTPS).
-func New(a *app.App, static fs.FS, secure bool) *Server {
-	return &Server{App: a, static: static, sessions: sessions{secret: a.Config.SessionSecret, secure: secure}}
+// New creates a Server. Cookie flags, origins and proxies come from a.Config.
+func New(a *app.App, static fs.FS) *Server {
+	return &Server{App: a, static: static,
+		sessions:   sessions{store: a.Auth, cfg: a.Config.Session},
+		loginLimit: newRateLimiter(a.Config.LoginRatePerMinute, max(1, a.Config.LoginRatePerMinute/2)),
+		llmLimit:   newRateLimiter(a.Config.LLMRatePerMinute, max(1, a.Config.LLMRatePerMinute/2)),
+	}
 }
 
 // Routes builds the HTTP handler tree.
 func (s *Server) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	r.Use(proxyAware{trusted: s.Config.TrustedProxies}.handler)
 	r.Use(requestLogger(s.Log))
-	r.Use(middleware.Recoverer)
+	r.Use(recoverer(s.Log))
 	r.Use(securityHeaders)
+	r.Use(enforceOrigin(s.Config))
 	r.Use(limitBody)
-	r.Use(http.NewCrossOriginProtection().Handler)
-	r.Use(s.sessions.load)
+	r.Use(s.crossOrigin().Handler)
+	r.NotFound(s.notFound)
+	r.MethodNotAllowed(s.methodNotAllowed)
 
-	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServerFS(s.static)))
+	r.Handle("/static/*", cacheStatic(http.StripPrefix("/static/", http.FileServerFS(s.static))))
 	r.Get("/healthz", s.health)
 
 	r.Group(func(r chi.Router) {
 		r.Use(timeoutCtx(20 * time.Second))
-		r.Post("/demo", s.startDemo)
-		r.Post("/start", s.startProfile)
+		r.Use(s.sessions.load)
+		r.Use(noStore)
+		r.Get("/login", s.loginPage)
+		r.Post("/theme", s.setTheme)
 		r.Post("/logout", s.logout)
+		if s.Config.Auth.Mode == config.AuthAuth0 {
+			// The callback needs no limit: it only succeeds with a single-use state bound to this browser.
+			r.Get(s.Config.Auth.CallbackPath, s.callback)
+		}
+		r.Group(func(r chi.Router) {
+			r.Use(s.limit(s.loginLimit))
+			if s.Config.Auth.Mode == config.AuthAuth0 {
+				r.Post("/login", s.startLogin)
+			} else {
+				r.Post("/demo", s.startDemo)
+				r.Post("/start", s.startProfile)
+			}
+		})
 	})
 
 	r.Group(func(r chi.Router) {
+		r.Use(s.sessions.load)
+		r.Use(noStore)
 		r.Use(s.requireUser)
 		r.Group(func(r chi.Router) {
 			r.Use(timeoutCtx(20 * time.Second))
@@ -77,6 +107,7 @@ func (s *Server) Routes() http.Handler {
 			r.Post("/mentor/clear", s.clearMentor)
 			r.Get("/settings", s.settingsPage)
 			r.Post("/settings/simulate", s.toggleSimulate)
+			r.Post("/settings/demo-reset", s.resetDemo)
 
 			r.Get("/api/v1/profile", s.apiProfile)
 			r.Get("/api/v1/gaps", s.apiGaps)
@@ -85,6 +116,7 @@ func (s *Server) Routes() http.Handler {
 		// LLM-backed endpoints get a longer budget than ordinary pages.
 		r.Group(func(r chi.Router) {
 			r.Use(timeoutCtx(s.Config.LLM.Timeout*4 + 10*time.Second))
+			r.Use(s.limit(s.llmLimit))
 			r.Post("/mentor", s.sendMentor)
 			r.Post("/api/v1/mentor", s.apiMentor)
 			r.Post("/steps/{stepID}/submit", s.submitAssignment)
@@ -93,25 +125,52 @@ func (s *Server) Routes() http.Handler {
 	return r
 }
 
+// requireUser lets only requests with a valid session through. Everyone else gets 401 (API),
+// or is sent to the sign-in page with the original path preserved (pages).
 func (s *Server) requireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		expired := sessionExpired(r)
 		if id, ok := userID(r.Context()); ok {
-			if _, err := s.Profiles.Get(r.Context(), id); err == nil {
+			_, err := s.Profiles.Get(r.Context(), id)
+			if err == nil {
 				next.ServeHTTP(w, r)
 				return
 			}
-			s.sessions.clear(w)
-		}
-		if r.Method == http.MethodGet && r.URL.Path == "/" {
-			s.landing(w, r)
-			return
+			if !errors.Is(err, apperr.ErrNotFound) {
+				s.fail(w, r, err)
+				return
+			}
+			s.sessions.end(w, r)
+			expired = true
 		}
 		if isJSON(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no profile; POST /demo or /start first"})
+			w.Header().Set("WWW-Authenticate", `Session realm="SkillPilot AI"`)
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
 			return
 		}
-		redirect(w, r, "/")
+		target := "/login"
+		q := url.Values{}
+		if r.Method == http.MethodGet && r.URL.Path != "/" {
+			q.Set("next", r.URL.RequestURI())
+		}
+		if expired {
+			q.Set("m", "expired")
+		}
+		if len(q) > 0 {
+			target += "?" + q.Encode()
+		}
+		redirect(w, r, target)
 	})
+}
+
+// crossOrigin rejects cross-site state-changing requests (CSRF). Every allowed origin is trusted
+// so the same instance works on localhost and behind the HTTPS proxy.
+func (s *Server) crossOrigin() *http.CrossOriginProtection {
+	c := http.NewCrossOriginProtection()
+	for _, o := range s.Config.AllowedOrigins {
+		_ = c.AddTrustedOrigin(o)
+	}
+	return c
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +181,8 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		s.Log.Error("health: database ping failed", "err", err)
 		status, db, code = "degraded", "unavailable", http.StatusServiceUnavailable
 	}
-	writeJSON(w, code, map[string]string{"status": status, "database": db, "llm": s.Provider.Name()})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, code, map[string]string{"status": status, "database": db})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

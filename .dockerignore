@@ -1,5 +1,13 @@
 .git
 .env
+.env.*
+!.env.example
 bin
 tmp
 *.exe
+.worklog
+.agent-logs
+docs
+*.md
+!README.md
+coverage.out
