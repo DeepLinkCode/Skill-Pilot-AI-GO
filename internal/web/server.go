@@ -4,6 +4,8 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -17,6 +19,7 @@ import (
 	"skillpilot/internal/app"
 	"skillpilot/internal/apperr"
 	"skillpilot/internal/config"
+	"skillpilot/internal/web/views"
 )
 
 // Server holds handler dependencies.
@@ -30,6 +33,7 @@ type Server struct {
 
 // New creates a Server. Cookie flags, origins and proxies come from a.Config.
 func New(a *app.App, static fs.FS) *Server {
+	views.AssetVersion = assetVersion(static)
 	return &Server{App: a, static: static,
 		sessions:   sessions{store: a.Auth, cfg: a.Config.Session},
 		loginLimit: newRateLimiter(a.Config.LoginRatePerMinute, max(1, a.Config.LoginRatePerMinute/2)),
@@ -161,6 +165,21 @@ func (s *Server) requireUser(next http.Handler) http.Handler {
 		}
 		redirect(w, r, target)
 	})
+}
+
+// assetVersion hashes the static files so their URLs change whenever their content does.
+func assetVersion(static fs.FS) string {
+	h := sha256.New()
+	_ = fs.WalkDir(static, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if b, err := fs.ReadFile(static, p); err == nil {
+				h.Write([]byte(p))
+				h.Write(b)
+			}
+		}
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:12]
 }
 
 // crossOrigin rejects cross-site state-changing requests (CSRF). Every allowed origin is trusted

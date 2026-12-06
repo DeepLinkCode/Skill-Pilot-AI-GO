@@ -5,8 +5,8 @@ templ Head(title, theme string) {
 	<meta name="viewport" content="width=device-width, initial-scale=1"/>
 	<meta name="color-scheme" content={ colorSchemeMeta(theme) }/>
 	<title>{ title } · SkillPilot AI</title>
-	<link rel="stylesheet" href="/static/css/app.css"/>
-	<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2322d3ee'/%3E%3C/svg%3E"/>
+	<link rel="stylesheet" href={ asset("/static/css/app.css") }/>
+	<link rel="icon" href="/static/img/logo.svg" type="image/svg+xml"/>
 }
 
 templ Layout(c Chrome) {
@@ -15,14 +15,17 @@ templ Layout(c Chrome) {
 		<head>
 			@Head(c.Title, c.Theme)
 			<meta name="htmx-config" content={ htmxConfig }/>
-			<script src="/static/js/htmx.min.js" defer></script>
-			<script src="/static/js/app.js" defer></script>
+			<script src={ asset("/static/js/htmx.min.js") } defer></script>
+			<script src={ asset("/static/js/app.js") } defer></script>
 		</head>
 		<body hx-boost="true">
+			<a class="skip-link" href="#main">Skip to content</a>
 			<div class="shell">
 				<aside class="sidebar">
 					<div class="sidebar-top">
 						@Brand()
+						<input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="Show navigation"/>
+						<label for="nav-toggle" class="nav-toggle-btn" aria-hidden="true"><span></span><span></span><span></span></label>
 					</div>
 					<div class="sidebar-body">
 						<nav class="nav" aria-label="Main">
@@ -34,6 +37,7 @@ templ Layout(c Chrome) {
 						</nav>
 						<div class="sidebar-foot">
 							@AIBadge(c.AI)
+							@ThemeSwitch(c.Theme)
 							<div class="who">
 								<span class="avatar" aria-hidden="true">{ initials(c.User.DisplayName) }</span>
 								<span class="who-text">
@@ -69,12 +73,25 @@ templ Layout(c Chrome) {
 
 templ Brand() {
 	<a class="brand" href="/">
-		<span class="brand-mark">SP</span>
+		<img class="brand-mark" src="/static/img/logo.svg" alt="" width="34" height="34"/>
 		<span>
 			<strong>SkillPilot</strong> <em>AI</em>
 			<small>Your skills. Your next level.</small>
 		</span>
 	</a>
+}
+
+// ThemeSwitch posts the preference; it works without JavaScript (full page reload) and
+// app.js applies the choice instantly before the request completes.
+templ ThemeSwitch(current string) {
+	<form method="post" action="/theme" class="theme-switch" hx-boost="false" aria-label="Colour theme">
+		for _, o := range themeOptions {
+			<button type="submit" name="theme" value={ o.Value } class={ "theme-opt", templ.KV("on", o.Value == themeAttr(current)) }
+				aria-pressed={ boolStr(o.Value == themeAttr(current)) } title={ o.Label + " theme" }>
+				<span aria-hidden="true">{ o.Icon }</span><span class="theme-label">{ o.Label }</span>
+			</button>
+		}
+	</form>
 }
 
 templ AIBadge(ai AIStatus) {
@@ -142,7 +159,7 @@ templ Login(d LoginData) {
 	<html lang="en" data-theme={ themeAttr(d.Theme) }>
 		<head>
 			@Head("Sign in", d.Theme)
-			<script src="/static/js/app.js" defer></script>
+			<script src={ asset("/static/js/app.js") } defer></script>
 		</head>
 		<body class="auth-page">
 			<main class="auth-shell">
@@ -160,7 +177,7 @@ templ Login(d LoginData) {
 				</section>
 				<section class="auth-card">
 					<div class="auth-brand">
-						<span class="brand-mark big">SP</span>
+						<img class="brand-mark big" src="/static/img/logo.svg" alt="" width="56" height="56"/>
 						<h1>SkillPilot <em>AI</em></h1>
 						<p class="tagline">Your skills. Your next level.</p>
 					</div>
@@ -191,6 +208,7 @@ templ Login(d LoginData) {
 					}
 					<div class="auth-foot">
 						@AIBadge(d.AI)
+						@ThemeSwitch(d.Theme)
 					</div>
 				</section>
 			</main>
@@ -208,7 +226,7 @@ templ ErrorPage(theme string, code int, title, msg string) {
 			<main class="auth-shell single">
 				<section class="auth-card">
 					<div class="auth-brand">
-						<span class="brand-mark big">SP</span>
+						<img class="brand-mark big" src="/static/img/logo.svg" alt="" width="56" height="56"/>
 						<p class="error-code">{ itoa(code) }</p>
 						<h1>{ title }</h1>
 					</div>

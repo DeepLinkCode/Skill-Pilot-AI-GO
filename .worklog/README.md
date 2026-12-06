@@ -1,8 +1,6 @@
 # Work log
 
-Record the decisions that shaped your solution, and why you made them. Pick real choices you had to weigh, not every small step. Judges and reviewers read this alongside your code, demo and agent files.
-
-Keep it short: a few lines per field is enough. Don't put your name or other personal details in this file. Decisions are linked to commits by `Decision: Dn` trailers (check with `scripts/verify-worklog.ps1`).
+Record the decisions that shaped your solution, and why you made them. Pick real choices you had to weigh, not every small step. Judges and reviewers read this alongside your code, demo and agent files. Keep it short: a few lines per field is enough. Don't put your name or other personal details in this file. Decisions are linked to commits by `Decision: Dn` trailers (check with `scripts/verify-worklog.ps1`).
 
 ## About your build
 
@@ -182,10 +180,20 @@ Keep it short: a few lines per field is enough. Don't put your name or other per
 - **Agent's role:** the agent probed the live proxy first (Tailscale peer, `X-Forwarded-Proto: https`) and found Docker Desktop reports host traffic as the bridge gateway.
 - **Commits:** see `Decision: D15` trailers
 
+### D16. One token-based theme system rendered by the server: Light, Dark and System
+
+- **When:** day 3
+- **Area:** interface, accessibility
+- **Context:** every page was hard-wired to dark. Users need Light, Dark and System modes that persist per account and don't flash on load, under a CSP that forbids inline scripts and styles.
+- **Options considered:** (a) a second stylesheet for light mode; (b) a JS snippet in `<head>` that reads `localStorage` (blocked by the CSP and can flash); (c) one stylesheet of design tokens using CSS `light-dark()`, with the server writing `<html data-theme>` from `users.theme`.
+- **Choice:** (c). `system` maps to `color-scheme: light dark`, so the OS decides with no script. The sidebar, Settings and sign-in switch posts `/theme`, which saves to the profile (or a cookie when signed out). Components use only tokens. I also added a CSS-only mobile menu, a skip link, focus styles and content-hashed asset URLs.
+- **Why:** one source of truth, no flash and no CSP exception, and the core flows are untouched (only templates and CSS changed). Trade-off: `light-dark()` needs a 2024+ browser.
+- **Agent's role:** the agent checked every page in both themes and at 390 px in the browser, and found the mobile overflow (a `1fr` track growing to fit a table) and stale cached CSS.
+- **Commits:** see `Decision: D16` trailers
+
 ## Anything else
 
-- **Verified:** `REQUIRE_DB=1 go test ./...` and `go vet ./...` (all pass), Docker build and run, browser walk-throughs, a mentor round trip through the OpenAI-compatible adapter against a local stub plus the labelled fallback with it stopped, and (day 2) the Auth0 flow against a fake OIDC provider in tests.
-- **Not verified:** a real hosted LLM (no key was used during development), and `go test -race` (needs cgo, unavailable on the Windows build machine).
-- **Shortcuts:** curated, partial prerequisite edges and goal templates; evaluations never run code; the fallback mentor only understands fixed intents.
-- **Next:** sandboxed execution for Go submissions, streaming mentor replies, per-edge prerequisite levels, a UI for reviewing taxonomy extensions.
-- **Agent session logs:** VS Code Agent Mode keeps chat history in the editor; it is not stored in this repository. If it can be exported, the scrubbed log will be added under `.agent-logs/`.
+- **Verified:** `REQUIRE_DB=1 go test ./...` and `go vet ./...` (all pass), Docker build and run, browser walk-throughs, a mentor round trip through the OpenAI-compatible adapter against a local stub plus the labelled fallback with it stopped, the Auth0 flow against a fake OIDC provider in tests (day 2), and every page in Light/Dark/System on desktop and mobile in the browser (day 3).
+- **Not verified:** `go test -race` (needs cgo, unavailable on the Windows build machine); see README "Known limitations".
+- **Shortcuts / next:** curated, partial prerequisite edges and goal templates; evaluations never run code; the fallback mentor only understands fixed intents. Next: sandboxed Go execution, streaming replies, a distributed rate limiter.
+- **Agent session logs:** kept in the VS Code editor, not this repository; a scrubbed export will go under `.agent-logs/`.

@@ -70,6 +70,9 @@ templ SettingsPage(c Chrome, d SettingsData) {
 						</form>
 					}
 				</div>
+				<h3 class="section-title">Appearance</h3>
+				<p class="small muted">System follows your operating system's light or dark setting. Saved to your account.</p>
+				@ThemeSwitch(d.Profile.Theme)
 			</article>
 			<article class="card danger-zone">
 				<h2 class="card-title">Delete my data</h2>

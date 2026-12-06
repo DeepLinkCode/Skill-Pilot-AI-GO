@@ -38,6 +38,18 @@
   });
   document.addEventListener("htmx:sendError", function () { showToast("Network error. Check your connection and try again.", "error"); });
 
+  // Theme: apply the choice immediately (the form still posts and the server persists it).
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest(".theme-opt");
+    if (!btn) return;
+    document.documentElement.setAttribute("data-theme", btn.value);
+    document.querySelectorAll(".theme-opt").forEach(function (b) {
+      var on = b.value === btn.value;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  });
+
   // Loading state for full-page form posts (sign-in redirects, demo creation).
   document.addEventListener("submit", function (e) {
     var form = e.target;
@@ -55,7 +67,23 @@
     document.querySelectorAll("button[aria-busy=true]").forEach(function (b) { location.reload(); b.removeAttribute("aria-busy"); });
   });
 
-  document.addEventListener("htmx:afterSettle", scrollChat);
+  // Swaps replace only #main, so keep the sidebar's active link in sync with the URL
+  // and close the mobile menu after navigating.
+  function syncNav() {
+    var path = location.pathname;
+    document.querySelectorAll(".nav-link").forEach(function (a) {
+      var on = a.getAttribute("href") === path;
+      a.classList.toggle("active", on);
+      a.setAttribute("aria-current", on ? "page" : "false");
+    });
+  }
+  document.addEventListener("htmx:afterSettle", function () {
+    var t = document.getElementById("nav-toggle");
+    if (t) t.checked = false;
+    syncNav();
+    scrollChat();
+  });
+  window.addEventListener("popstate", syncNav);
 
   // Fade server-rendered flash toasts.
   document.addEventListener("DOMContentLoaded", function () {

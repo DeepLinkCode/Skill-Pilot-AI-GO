@@ -242,30 +242,38 @@ func SettingsPage(c Chrome, d SettingsData) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</div></article><article class=\"card danger-zone\"><h2 class=\"card-title\">Delete my data</h2><p class=\"small muted\">Permanently deletes your profile, skills, goals, every roadmap version, progress, assessments and mentor history. This cannot be undone.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</div><h3 class=\"section-title\">Appearance</h3><p class=\"small muted\">System follows your operating system's light or dark setting. Saved to your account.</p>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = ThemeSwitch(d.Profile.Theme).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</article><article class=\"card danger-zone\"><h2 class=\"card-title\">Delete my data</h2><p class=\"small muted\">Permanently deletes your profile, skills, goals, every roadmap version, progress, assessments and mentor history. This cannot be undone.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			if d.Errors["confirm"] != "" {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<p class=\"field-error\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "<p class=\"field-error\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var13 string
 				templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(d.Errors["confirm"])
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `settings.templ`, Line: 81, Col: 49}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `settings.templ`, Line: 84, Col: 49}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</p>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</p>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "<form method=\"post\" action=\"/profile/delete\" hx-boost=\"false\" class=\"form\"><label>Type DELETE to confirm <input name=\"confirm\" autocomplete=\"off\" required pattern=\"DELETE\" aria-describedby=\"delete-help\"></label> <small id=\"delete-help\" class=\"muted\">You will be signed out afterwards.</small><div><button class=\"btn danger\" type=\"submit\">Delete my data permanently</button></div></form></article></section>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<form method=\"post\" action=\"/profile/delete\" hx-boost=\"false\" class=\"form\"><label>Type DELETE to confirm <input name=\"confirm\" autocomplete=\"off\" required pattern=\"DELETE\" aria-describedby=\"delete-help\"></label> <small id=\"delete-help\" class=\"muted\">You will be signed out afterwards.</small><div><button class=\"btn danger\" type=\"submit\">Delete my data permanently</button></div></form></article></section>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -45,12 +45,24 @@ type LoginData struct {
 	Provider string
 }
 
+// AssetVersion is appended to static asset URLs so browsers fetch new CSS/JS after a deploy.
+// It is set once at startup from a hash of the embedded files.
+var AssetVersion = "dev"
+
+func asset(path string) string { return path + "?v=" + AssetVersion }
+
 // themeAttr normalises a stored theme for the data-theme attribute.
 func themeAttr(t string) string {
 	if profile.ValidTheme(t) {
 		return t
 	}
 	return profile.ThemeSystem
+}
+
+var themeOptions = []struct{ Value, Label, Icon string }{
+	{profile.ThemeLight, "Light", "\u2600"},
+	{profile.ThemeDark, "Dark", "\u263E"},
+	{profile.ThemeSystem, "System", "\u25D0"},
 }
 
 // AIStatus describes the mentor's LLM configuration for display.

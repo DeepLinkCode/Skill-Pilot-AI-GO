@@ -338,6 +338,38 @@ func TestAuth0DemoAccountAndSessionExpiry(t *testing.T) {
 	}
 }
 
+func TestThemePreferencePersists(t *testing.T) {
+	srv, _ := newServer(t, llm.Disabled{})
+	c := newClient(t, srv)
+	res, _ := c.do(http.MethodPost, "/theme", url.Values{"theme": {"dark"}}, false)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("anonymous theme: %d", res.StatusCode)
+	}
+	_, body := c.get("/login")
+	if !strings.Contains(body, `data-theme="dark"`) {
+		t.Fatal("signed-out theme must persist via cookie")
+	}
+	c.do(http.MethodPost, "/demo", url.Values{}, false)
+	_, body = c.get("/")
+	if !strings.Contains(body, `data-theme="dark"`) {
+		t.Fatal("a new profile adopts the theme chosen before sign-in")
+	}
+	fresh := newClient(t, srv)
+	fresh.do(http.MethodPost, "/demo", url.Values{}, false)
+	if _, body = fresh.get("/"); !strings.Contains(body, `data-theme="system"`) {
+		t.Fatal("new profiles default to the system theme")
+	}
+	c.do(http.MethodPost, "/theme", url.Values{"theme": {"light"}}, false)
+	for _, p := range []string{"/", "/skills", "/intel", "/roadmap", "/mentor", "/progress", "/settings"} {
+		res, body = c.get(p)
+		expect(t, res, body, 200, `data-theme="light"`, `aria-pressed="true"`)
+	}
+	res, body = c.do(http.MethodPost, "/theme", url.Values{"theme": {"neon"}}, false)
+	if res.StatusCode == http.StatusOK {
+		t.Fatal("unknown theme must be rejected")
+	}
+}
+
 func TestDeleteRequiresConfirmation(t *testing.T) {
 	srv, _ := newServer(t, llm.Disabled{})
 	c := newClient(t, srv)

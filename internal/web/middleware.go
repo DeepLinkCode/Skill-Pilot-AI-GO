@@ -95,10 +95,14 @@ func noStore(next http.Handler) http.Handler {
 	})
 }
 
-// cacheStatic lets browsers reuse static assets briefly.
+// cacheStatic caches versioned asset URLs (?v=<content hash>) for a year and anything else briefly.
 func cacheStatic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=300")
+		if r.URL.Query().Get("v") != "" {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=300")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
