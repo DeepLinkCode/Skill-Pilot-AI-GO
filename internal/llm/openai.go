@@ -17,12 +17,15 @@ import (
 
 // OpenAIConfig configures an OpenAI-compatible /chat/completions endpoint.
 type OpenAIConfig struct {
-	BaseURL    string // e.g. https://api.openai.com/v1
-	APIKey     string // optional for local servers
-	Model      string
-	Timeout    time.Duration // per attempt
-	MaxRetries int
-	HTTPClient *http.Client
+	BaseURL string // e.g. https://api.openai.com/v1
+	APIKey  string // optional for local servers
+	Model   string
+	// FallbackModels are tried in order, on the same endpoint, when Model keeps failing with
+	// a transient error (overload, 5xx, timeout, 429). They are never used for auth or bad requests.
+	FallbackModels []string
+	Timeout        time.Duration // per attempt
+	MaxRetries     int
+	HTTPClient     *http.Client
 	// BaseBackoff is the first retry delay; it doubles per attempt (with jitter).
 	BaseBackoff time.Duration
 }
@@ -64,6 +67,8 @@ type oaToolCall struct {
 	ID       string     `json:"id"`
 	Type     string     `json:"type"`
 	Function oaFunction `json:"function"`
+	// ExtraContent carries provider-specific data that must be echoed back (Gemini thought signatures).
+	ExtraContent json.RawMessage `json:"extra_content,omitempty"`
 }
 
 type oaMessage struct {
@@ -112,7 +117,7 @@ func toWire(model string, req Request, jsonMode bool) oaRequest {
 		}
 		for _, tc := range m.ToolCalls {
 			wm.ToolCalls = append(wm.ToolCalls, oaToolCall{ID: tc.ID, Type: "function",
-				Function: oaFunction{Name: tc.Name, Arguments: string(tc.Arguments)}})
+				Function: oaFunction{Name: tc.Name, Arguments: string(tc.Arguments)}, ExtraContent: tc.ProviderData})
 		}
 		out.Messages = append(out.Messages, wm)
 	}
@@ -127,11 +132,37 @@ func toWire(model string, req Request, jsonMode bool) oaRequest {
 	return out
 }
 
-// Generate sends the request, retrying transient failures with exponential backoff.
+// Generate sends the request to the primary model and, if it stays unavailable after its
+// retries, to each fallback model in turn. Only transient failures move on to the next model.
 func (o *OpenAI) Generate(ctx context.Context, req Request) (Response, error) {
+	models := append([]string{o.cfg.Model}, o.cfg.FallbackModels...)
+	var err error
+	for i, model := range models {
+		var resp Response
+		resp, err = o.generate(ctx, model, req, o.cfg.MaxRetries)
+		if err == nil {
+			if resp.Model == "" {
+				resp.Model = model
+			}
+			return resp, nil
+		}
+		var e *Error
+		if !errors.As(err, &e) || !e.Transient() || ctx.Err() != nil || i == len(models)-1 {
+			return Response{}, err
+		}
+	}
+	return Response{}, err
+}
+
+// generate calls one model, retrying transient failures with exponential backoff.
+// Fallback models get a single retry so a full outage still ends within the agent budget.
+func (o *OpenAI) generate(ctx context.Context, model string, req Request, retries int) (Response, error) {
+	if model != o.cfg.Model {
+		retries = min(retries, 1)
+	}
 	jsonMode := req.JSON
 	var lastErr error
-	for attempt := 0; attempt <= o.cfg.MaxRetries; attempt++ {
+	for attempt := 0; attempt <= retries; attempt++ {
 		if attempt > 0 {
 			delay := o.backoff(attempt, lastErr)
 			select {
@@ -140,7 +171,7 @@ func (o *OpenAI) Generate(ctx context.Context, req Request) (Response, error) {
 			case <-time.After(delay):
 			}
 		}
-		resp, err := o.once(ctx, req, jsonMode)
+		resp, err := o.once(ctx, model, req, jsonMode)
 		if err == nil {
 			return resp, nil
 		}
@@ -177,11 +208,11 @@ type retryAfter time.Duration
 
 func (r retryAfter) Error() string { return "retry after " + time.Duration(r).String() }
 
-func (o *OpenAI) once(ctx context.Context, req Request, jsonMode bool) (Response, error) {
+func (o *OpenAI) once(ctx context.Context, model string, req Request, jsonMode bool) (Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, o.cfg.Timeout)
 	defer cancel()
 
-	body, err := json.Marshal(toWire(o.cfg.Model, req, jsonMode))
+	body, err := json.Marshal(toWire(model, req, jsonMode))
 	if err != nil {
 		return Response{}, &Error{Kind: KindBadRequest, Message: "encode request", Err: err}
 	}
@@ -252,7 +283,7 @@ func (o *OpenAI) once(ctx context.Context, req Request, jsonMode bool) (Response
 		if strings.TrimSpace(tc.Function.Arguments) == "" {
 			args = json.RawMessage("{}")
 		}
-		out.ToolCalls = append(out.ToolCalls, ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: args})
+		out.ToolCalls = append(out.ToolCalls, ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: args, ProviderData: tc.ExtraContent})
 	}
 	if out.Content == "" && len(out.ToolCalls) == 0 {
 		return Response{}, &Error{Kind: KindInvalidOutput, Message: "empty response"}

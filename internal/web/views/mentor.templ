@@ -27,12 +27,13 @@ templ MentorPage(c Chrome, d MentorData) {
 						@ChatMessage(m)
 					}
 				</div>
+				@ThinkingBubble()
 				<form id="chat-form" class="chat-form" method="post" action="/mentor" hx-post="/mentor" hx-target="#chat-log" hx-swap="beforeend"
-					hx-disabled-elt="find button, find textarea" hx-indicator="#thinking">
+					hx-disabled-elt="find button, find textarea" hx-indicator="#thinking" data-chat="true">
 					<textarea name="message" rows="3" maxlength="4000" required placeholder="Ask the mentor… (paste code inside ``` to have it evaluated)" aria-label="Message"></textarea>
 					<div class="row">
 						<button class="btn primary" type="submit">Send</button>
-						<span id="thinking" class="htmx-indicator small muted">Mentor is thinking and may call tools…</span>
+						<span class="small muted">Enter to send · Shift+Enter for a new line</span>
 					</div>
 				</form>
 			</div>
@@ -41,7 +42,8 @@ templ MentorPage(c Chrome, d MentorData) {
 					<h2 class="card-title">Suggested questions</h2>
 					<div class="suggestions">
 						for _, q := range suggestions(d.Next) {
-							<form method="post" action="/mentor" hx-post="/mentor" hx-target="#chat-log" hx-swap="beforeend" hx-indicator="#thinking">
+							<form method="post" action="/mentor" hx-post="/mentor" hx-target="#chat-log" hx-swap="beforeend" hx-indicator="#thinking"
+								hx-disabled-elt=".suggestions .chip, #chat-form button, #chat-form textarea" data-chat="true">
 								<input type="hidden" name="message" value={ q }/>
 								<button class="chip" type="submit">{ q }</button>
 							</form>
@@ -81,7 +83,13 @@ templ ChatMessage(m agent.Message) {
 			}
 			<small class="muted">{ when(m.CreatedAt) }</small>
 		</div>
-		<div class="msg-body">{ m.Content }</div>
+		if m.Role == "assistant" {
+			<div class="msg-body md">
+				@Markdown(m.Content)
+			</div>
+		} else {
+			<div class="msg-body">{ m.Content }</div>
+		}
 		if m.Role == "assistant" && m.Notice != "" && m.Mode == agent.ModeFallback {
 			<p class="msg-notice">{ m.Notice }</p>
 		}
@@ -107,4 +115,22 @@ templ ChatMessage(m agent.Message) {
 templ ChatExchange(user, reply agent.Message) {
 	@ChatMessage(user)
 	@ChatMessage(reply)
+}
+
+// ThinkingBubble is shown (via the htmx-indicator class) while a mentor request is in flight.
+// app.js cycles the step label; the dots animate in CSS and respect reduced motion.
+templ ThinkingBubble() {
+	<div id="thinking" class="thinking htmx-indicator" role="status" aria-live="polite">
+		<div class="msg assistant thinking-msg">
+			<div class="msg-meta">
+				<span>Mentor</span>
+				<span class="thinking-orb" aria-hidden="true"></span>
+			</div>
+			<div class="thinking-row">
+				<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+				<span class="thinking-step" data-steps="Reading your profile and roadmap…|Deciding which tools to call…|Running validated SkillPilot tools…|Writing your answer…">Thinking…</span>
+			</div>
+			<div class="thinking-bar" aria-hidden="true"><span></span></div>
+		</div>
+	</div>
 }

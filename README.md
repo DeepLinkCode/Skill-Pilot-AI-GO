@@ -60,6 +60,7 @@ Copy `.env.example` to `.env` (it is git-ignored and never baked into the image)
 | `LOG_LEVEL` | `debug` (dev) / `info` (prod) | Logs are JSON in production |
 | `LLM_PROVIDER` | `none` | `none` (deterministic fallback) or `openai-compatible` |
 | `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` | — | Any OpenAI-compatible `/chat/completions` endpoint with tool calling (OpenAI, OpenRouter, Gemini, Ollama, LM Studio, vLLM…) |
+| `LLM_FALLBACK_MODELS` | empty | Up to 3 models on the same endpoint, tried in order only when the primary is overloaded or unreachable (503/429/timeout) |
 | `LLM_TIMEOUT_SECONDS` | `30` | Per-attempt timeout |
 | `LLM_MAX_RETRIES` | `2` | Retries for timeouts, 429 and 5xx only |
 | `AGENT_MAX_TOOL_CALLS` | `4` | Tool executions allowed per mentor message |
@@ -222,7 +223,7 @@ UI templates are Templ files. After editing a `.templ`, run `go run github.com/a
 - The rate limiter is in-memory, per instance; use a shared store before scaling out horizontally.
 - Light/Dark tokens use CSS `light-dark()` (Chrome/Edge 123+, Firefox 120+, Safari 17.5+).
 - Fallback replies only understand a fixed set of intents (gaps, progress, challenge, explain, evaluate, replan, generate).
-- No streaming of LLM output.
+- No streaming of LLM output; the chat shows an animated progress bubble instead. Gemini needs tool-call `extra_content` (thought signatures) echoed back, which the adapter does.
 - No audit-log retention policy yet.
 
 ## Submission

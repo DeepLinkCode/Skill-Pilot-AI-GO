@@ -144,3 +144,76 @@ func TestContextCancellationStopsRetries(t *testing.T) {
 		t.Fatalf("expected fast failure, got %v after %s", err, time.Since(start))
 	}
 }
+
+func TestOpenAIFallsBackToNextModelOnlyWhenTransient(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		seen = append(seen, body.Model)
+		switch body.Model {
+		case "busy", "busy-2":
+			w.WriteHeader(http.StatusServiceUnavailable)
+			io.WriteString(w, `{"error":{"message":"This model is currently experiencing high demand."}}`)
+		case "denied":
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}]}`)
+		}
+	}))
+	defer srv.Close()
+	req := Request{Messages: []Message{{Role: RoleUser, Content: "x"}}}
+
+	o := NewOpenAI(OpenAIConfig{BaseURL: srv.URL, Model: "busy", FallbackModels: []string{"steady"}, Timeout: time.Second, MaxRetries: 1, BaseBackoff: time.Millisecond})
+	resp, err := o.Generate(context.Background(), req)
+	if err != nil || resp.Content != "ok" || resp.Model != "steady" || strings.Join(seen, ",") != "busy,busy,steady" {
+		t.Fatalf("resp=%+v err=%v seen=%v", resp, err, seen)
+	}
+
+	seen = nil
+	o = NewOpenAI(OpenAIConfig{BaseURL: srv.URL, Model: "denied", FallbackModels: []string{"steady"}, Timeout: time.Second, BaseBackoff: time.Millisecond})
+	if _, err := o.Generate(context.Background(), req); KindOf(err) != KindAuth || len(seen) != 1 {
+		t.Fatalf("auth errors must not fall back: err=%v seen=%v", err, seen)
+	}
+
+	seen = nil
+	o = NewOpenAI(OpenAIConfig{BaseURL: srv.URL, Model: "busy", FallbackModels: []string{"busy-2"}, Timeout: time.Second, MaxRetries: 3, BaseBackoff: time.Millisecond})
+	if _, err := o.Generate(context.Background(), req); KindOf(err) != KindUnavailable || len(seen) != 6 {
+		t.Fatalf("all models down must report unavailable after bounded attempts: err=%v seen=%v", err, seen)
+	}
+}
+
+// Gemini rejects follow-up turns unless each tool call's extra_content (thought_signature) is echoed back.
+func TestOpenAIEchoesToolCallExtraContent(t *testing.T) {
+	var second map[string]any
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			io.WriteString(w, `{"choices":[{"message":{"tool_calls":[{"id":"c1","type":"function",
+				"function":{"name":"get_progress","arguments":"{}"},"extra_content":{"google":{"thought_signature":"sig-123"}}}]}}]}`)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&second)
+		io.WriteString(w, `{"choices":[{"message":{"content":"done"}}]}`)
+	}))
+	defer srv.Close()
+	o := adapter(srv.URL, 0, time.Second)
+	first, err := o.Generate(context.Background(), Request{Messages: []Message{{Role: RoleUser, Content: "hi"}}})
+	if err != nil || len(first.ToolCalls) != 1 {
+		t.Fatalf("first: %+v %v", first, err)
+	}
+	_, err = o.Generate(context.Background(), Request{Messages: []Message{
+		{Role: RoleUser, Content: "hi"},
+		{Role: RoleAssistant, ToolCalls: first.ToolCalls},
+		{Role: RoleTool, ToolCallID: "c1", Content: "{}"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(second["messages"])
+	if !strings.Contains(string(b), `"extra_content":{"google":{"thought_signature":"sig-123"}}`) {
+		t.Fatalf("thought signature not echoed: %s", b)
+	}
+}

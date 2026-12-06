@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -69,7 +70,8 @@ func ProviderFromConfig(c config.LLMConfig) llm.Provider {
 	if !c.Enabled() {
 		return llm.Disabled{}
 	}
-	return llm.NewOpenAI(llm.OpenAIConfig{BaseURL: c.BaseURL, APIKey: c.APIKey, Model: c.Model, Timeout: c.Timeout, MaxRetries: c.MaxRetries})
+	return llm.NewOpenAI(llm.OpenAIConfig{BaseURL: c.BaseURL, APIKey: c.APIKey, Model: c.Model, FallbackModels: c.FallbackModels,
+		Timeout: c.Timeout, MaxRetries: c.MaxRetries})
 }
 
 // ConfigSummary describes the LLM configuration without secrets.
@@ -78,6 +80,7 @@ func (a *App) ConfigSummary() map[string]string {
 	m := map[string]string{
 		"Provider":                 c.Provider,
 		"Model":                    orDash(c.Model),
+		"Fallback models":          orDash(strings.Join(c.FallbackModels, ", ")),
 		"Base URL":                 orDash(c.BaseURL),
 		"Timeout":                  c.Timeout.String() + " per attempt",
 		"Retries":                  strconv.Itoa(c.MaxRetries) + " (transient errors only)",

@@ -32,6 +32,10 @@ type ToolCall struct {
 	ID        string
 	Name      string
 	Arguments json.RawMessage
+	// ProviderData is opaque per-call metadata that some providers require to be sent back
+	// unchanged with the conversation (e.g. Gemini's thought_signature in extra_content).
+	// It is never shown to users, logged or persisted.
+	ProviderData json.RawMessage `json:"-"`
 }
 
 // ToolSpec declares a tool to the model.

@@ -101,12 +101,14 @@ func (c Config) CanonicalOrigin() string { return originOf(c.BaseURL) }
 
 // LLMConfig describes the optional external LLM provider.
 type LLMConfig struct {
-	Provider   string
-	BaseURL    string
-	APIKey     string
-	Model      string
-	Timeout    time.Duration
-	MaxRetries int
+	Provider string
+	BaseURL  string
+	APIKey   string
+	Model    string
+	// FallbackModels (LLM_FALLBACK_MODELS) are tried when Model is overloaded or unreachable.
+	FallbackModels []string
+	Timeout        time.Duration
+	MaxRetries     int
 }
 
 // Enabled reports whether an external provider is configured.
@@ -145,6 +147,11 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		errs = append(errs, fmt.Errorf("LLM_MAX_RETRIES must be between 0 and 5"))
 	}
 	cfg.LLM.MaxRetries = retries
+	for _, m := range splitList(getenv("LLM_FALLBACK_MODELS")) {
+		if m != cfg.LLM.Model && len(cfg.LLM.FallbackModels) < 3 {
+			cfg.LLM.FallbackModels = append(cfg.LLM.FallbackModels, m)
+		}
+	}
 
 	maxTools, err := intOr(getenv("AGENT_MAX_TOOL_CALLS"), 4)
 	if err != nil || maxTools < 1 || maxTools > 10 {

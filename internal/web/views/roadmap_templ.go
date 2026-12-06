@@ -1198,7 +1198,7 @@ func StepCard(d StepData) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 101, "\" hx-swap=\"innerHTML\" hx-disabled-elt=\"find button\" class=\"form\"><label>Your solution (code or text) <textarea name=\"content\" rows=\"6\" maxlength=\"20000\" required placeholder=\"Paste your code and a short explanation…\"></textarea></label><div class=\"row\"><button class=\"btn\" type=\"submit\">Submit for evaluation</button> <span class=\"htmx-indicator small muted\">Evaluating…</span></div></form>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 101, "\" hx-swap=\"innerHTML\" hx-disabled-elt=\"find button\" class=\"form\"><label>Your solution (code or text) <textarea name=\"content\" rows=\"6\" maxlength=\"20000\" required placeholder=\"Paste your code and a short explanation…\"></textarea></label><div class=\"row\"><button class=\"btn\" type=\"submit\">Submit for evaluation</button> <span class=\"htmx-indicator inline-thinking small muted\"><span class=\"dots\" aria-hidden=\"true\"><i></i><i></i><i></i></span> Evaluating against the rubric…</span></div></form>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -46,7 +46,7 @@ func SettingsPage(c Chrome, d SettingsData) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			for _, k := range []string{"Provider", "Model", "Base URL", "Timeout", "Retries", "Max tool calls / message"} {
+			for _, k := range []string{"Provider", "Model", "Fallback models", "Base URL", "Timeout", "Retries", "Max tool calls / message"} {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<dt>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

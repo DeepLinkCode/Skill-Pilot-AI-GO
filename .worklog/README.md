@@ -9,7 +9,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 | Stack you built in | Go |
 | Interface (API, CLI, UI, other) | Server-rendered web UI (Templ + HTMX) plus a small JSON API (`/api/v1/*`); Auth0 sign-in from day 2 |
 | Coding agent(s) and model(s) | GitHub Copilot (VS Code Agent Mode) – Claude |
-| LLM used in the agent feature | Any OpenAI-compatible chat-completions model via `LLM_*` env vars (provider-agnostic). Verified with a scripted provider in tests and a local OpenAI-compatible stub; when none is configured, a clearly labelled deterministic fallback is used. |
+| LLM used in the agent feature | Any OpenAI-compatible model via `LLM_*` (live: Gemini 2.5 Flash with fallbacks); a labelled deterministic fallback when none works. |
 | Extensions built, if any | LLM outage simulation switch; versioned roadmap history with change summaries; rubric-based assignment evaluation with heuristic fallback; dependency map; JSON API |
 
 ## Decisions
@@ -149,8 +149,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 
 ### D13. Auth0 sign-in with server-side sessions; identity is (iss, sub)
 
-- **When:** day 2
-- **Area:** security, architecture
+- **When / area:** day 2 · security, architecture
 - **Context:** day 2 turns the cookie-bound profiles of D4 into real multi-user accounts. Secrets must stay on the server, and every existing core flow must keep working unchanged.
 - **Options considered:** (a) Auth0 SDK for SPAs with tokens in the browser; (b) the existing signed user-ID cookie plus an OIDC login; (c) Authorization Code + PKCE on the server (go-oidc + x/oauth2), an opaque random session token in an HttpOnly cookie, and only its HMAC stored in `auth_sessions`.
 - **Choice:** (c). State, nonce and the PKCE verifier are stored server-side, single-use and bound to the browser by a short-lived cookie. The ID token's signature, issuer, audience, expiry and nonce are checked, then all tokens are discarded. Profiles are linked through `user_identities (issuer, subject)`, never by email. Sessions have an idle timeout and an absolute one, the token is rotated on login, and logout revokes the row and calls Auth0 `/v2/logout`. All pages need a session; the API returns 401.
@@ -160,8 +159,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 
 ### D14. Old profiles stay unlinked; demo accounts are opt-in Auth0 users
 
-- **When:** day 2
-- **Area:** data, migration
+- **When / area:** day 2 · data, migration
 - **Context:** the database already held anonymous cookie profiles and demo profiles. The demo must keep working, but must never be handed to a real account by mistake.
 - **Options considered:** (a) assign old profiles to whoever signs in first; (b) delete them; (c) leave them in place without an identity, so no account can reach them.
 - **Choice:** (c), using an additive migration (004) that changes no rows. A first sign-in creates a new, empty profile. Accounts listed in `DEMO_ACCOUNTS` (verified email or exact `auth0|id`) instead get the synthetic demo profile. "Reset demo" links a fresh copy and keeps the old one. Anonymous `/demo` and `/start` exist only when no identity provider is configured (development).
@@ -171,8 +169,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 
 ### D15. One instance for localhost and the HTTPS proxy; strict production config
 
-- **When:** day 2
-- **Area:** deployment, security
+- **When / area:** day 2 · deployment, security
 - **Context:** the same container must serve `http://localhost:8080` and the public HTTPS domain behind nginx over Tailscale. OAuth callbacks, cookies and redirects all depend on the origin the browser used.
 - **Options considered:** (a) always trust `X-Forwarded-*`; (b) hard-code the public domain; (c) an allow-list of origins (`APP_BASE_URL`, `APP_ALLOWED_ORIGINS`), with forwarded headers honoured only from `TRUSTED_PROXIES`.
 - **Choice:** (c). The callback and logout URLs follow the request's allowed origin. With `APP_ENV=production` startup fails without Auth0, a 32+ character `SESSION_SECRET`, an https base URL and Secure cookies. Production also redirects unknown origins to the canonical URL, sends HSTS, rate-limits sign-in per IP and LLM calls per user, logs JSON, and shows generic error pages. The health check hides config, and the container runs as non-root on a read-only filesystem with a `healthcheck` subcommand.
@@ -182,8 +179,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 
 ### D16. One token-based theme system rendered by the server: Light, Dark and System
 
-- **When:** day 3
-- **Area:** interface, accessibility
+- **When / area:** day 3 · interface, accessibility
 - **Context:** every page was hard-wired to dark. Users need Light, Dark and System modes that persist per account and don't flash on load, under a CSP that forbids inline scripts and styles.
 - **Options considered:** (a) a second stylesheet for light mode; (b) a JS snippet in `<head>` that reads `localStorage` (blocked by the CSP and can flash); (c) one stylesheet of design tokens using CSS `light-dark()`, with the server writing `<html data-theme>` from `users.theme`.
 - **Choice:** (c). `system` maps to `color-scheme: light dark`, so the OS decides with no script. The sidebar, Settings and sign-in switch posts `/theme`, which saves to the profile (or a cookie when signed out). Components use only tokens. I also added a CSS-only mobile menu, a skip link, focus styles and content-hashed asset URLs.
@@ -191,9 +187,12 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Agent's role:** the agent checked every page in both themes and at 390 px in the browser, and found the mobile overflow (a `1fr` track growing to fit a table) and stale cached CSS.
 - **Commits:** see `Decision: D16` trailers
 
+### D17. Gemini compatibility: thought signatures, model fallback chain, Markdown replies
+
+- **When / area / context:** day 3 · agent setup, failure handling. With a real Gemini key every reply was a fallback: the model returned 503 "high demand", and tool loops then failed with HTTP 400 because Gemini's per-call `thought_signature` wasn't echoed back.
+- **Options / choice / why / agent:** (a) drop tools for Gemini; (b) a Gemini-only adapter; (c) **chosen**: keep the OpenAI-compatible adapter, echo each call's opaque `extra_content`, and add `LLM_FALLBACK_MODELS` (transient errors only, one retry each). Replies name the model, render via an escaping Markdown renderer, and the chat shows an animated "thinking" bubble. Core capabilities and the fallback label are unchanged. The agent traced the cause from the logs and Gemini's raw response. Commits: `Decision: D17`.
+
 ## Anything else
 
-- **Verified:** `REQUIRE_DB=1 go test ./...` and `go vet ./...` (all pass), Docker build and run, browser walk-throughs, a mentor round trip through the OpenAI-compatible adapter against a local stub plus the labelled fallback with it stopped, the Auth0 flow against a fake OIDC provider in tests (day 2), and every page in Light/Dark/System on desktop and mobile in the browser (day 3).
-- **Not verified:** `go test -race` (needs cgo, unavailable on the Windows build machine); see README "Known limitations".
-- **Shortcuts / next:** curated, partial prerequisite edges and goal templates; evaluations never run code; the fallback mentor only understands fixed intents. Next: sandboxed Go execution, streaming replies, a distributed rate limiter.
-- **Agent session logs:** kept in the VS Code editor, not this repository; a scrubbed export will go under `.agent-logs/`.
+- **Verified:** `REQUIRE_DB=1 go test ./...` and `go vet ./...` (all pass), Docker build and run, browser walk-throughs, the Auth0 flow against a fake OIDC provider (day 2), every page in Light/Dark/System on desktop and mobile, and live Gemini replies with tool calls (day 3). **Not verified:** `go test -race` (needs cgo, unavailable here).
+- **Shortcuts / next:** curated prerequisites and templates; evaluations never run code; fallback intents are fixed. Next: sandboxed Go runs, streaming, a shared rate limiter. Agent session logs stay in VS Code; a scrubbed export will go under `.agent-logs/`.
