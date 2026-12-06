@@ -186,7 +186,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** (c), chosen by me when the agent asked. The upstream `.git` was moved aside, not deleted. Later the starter `README.md` and `STACK_TIERS.md` moved to `docs/` so the root README can describe the project, and `skills.json` and the worklog template stayed in place.
 - **Why:** clean, auditable history that starts with the unchanged kit files. Trade-off: no link back to upstream history.
 - **Agent's role:** the agent noticed the clone still pointed at the upstream remote and asked how to proceed instead of committing there. I picked the option.
-- **Commits:** `195242c`; docs move in the commit tagged `Decision: D12`
+- **Commits:** `195242c` (starter import), `f3c7356`
 - **Looking back:** same choice.
 
 ---
