@@ -143,7 +143,7 @@ func TestHealthAndLanding(t *testing.T) {
 	}
 	res, body = c.get("/api/v1/gaps")
 	expect(t, res, body, 401, "authentication required")
-	res, body = c.post("/roadmap/build", url.Values{})
+	res, _ = c.post("/roadmap/build", url.Values{})
 	if res.StatusCode != http.StatusNoContent || !strings.HasPrefix(res.Header.Get("HX-Redirect"), "/login") {
 		t.Fatalf("anonymous HTMX POST must be sent to login, got %d", res.StatusCode)
 	}

@@ -148,15 +148,6 @@ func reqDeleteURL(goalID int64, skillID int) string {
 	return "/goals/" + i64(goalID) + "/requirements/" + itoa(skillID) + "/delete"
 }
 
-func valsJSON(kv ...string) string {
-	m := map[string]string{}
-	for i := 0; i+1 < len(kv); i += 2 {
-		m[kv[i]] = kv[i+1]
-	}
-	b, _ := json.Marshal(m)
-	return string(b)
-}
-
 func gapStatusLabel(s gaps.Status) string {
 	switch s {
 	case gaps.StatusMet:

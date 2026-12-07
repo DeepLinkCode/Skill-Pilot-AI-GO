@@ -32,7 +32,7 @@ func main() {
 		os.Exit(healthcheck())
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	if err := run(logger); err != nil {
+	if err := run(); err != nil {
 		logger.Error("fatal", "err", err)
 		os.Exit(1)
 	}
@@ -68,7 +68,7 @@ func newLogger(cfg config.Config) *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stdout, opts))
 }
 
-func run(logger *slog.Logger) error {
+func run() error {
 	if err := config.LoadDotEnv(".env"); err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
-	logger = newLogger(cfg)
+	logger := newLogger(cfg)
 	if cfg.EphemeralSecret {
 		logger.Warn("SESSION_SECRET not set; using a random secret (sessions reset on restart)")
 	}

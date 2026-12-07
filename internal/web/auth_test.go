@@ -364,7 +364,7 @@ func TestThemePreferencePersists(t *testing.T) {
 		res, body = c.get(p)
 		expect(t, res, body, 200, `data-theme="light"`, `aria-pressed="true"`)
 	}
-	res, body = c.do(http.MethodPost, "/theme", url.Values{"theme": {"neon"}}, false)
+	res, _ = c.do(http.MethodPost, "/theme", url.Values{"theme": {"neon"}}, false)
 	if res.StatusCode == http.StatusOK {
 		t.Fatal("unknown theme must be rejected")
 	}

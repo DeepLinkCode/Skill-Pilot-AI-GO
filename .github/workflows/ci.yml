@@ -1,0 +1,78 @@
+# Continuous integration: formatting, generated-code drift, vet, staticcheck, the full test
+# suite against PostgreSQL with the race detector, the agent evaluation scorecard, and an
+# image build. No secrets are needed: every LLM path is exercised with scripted providers.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: skillpilot
+          POSTGRES_PASSWORD: skillpilot
+          POSTGRES_DB: skillpilot
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U skillpilot"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://skillpilot:skillpilot@localhost:5432/skillpilot?sslmode=disable
+      REQUIRE_DB: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the worklog check resolves commit hashes and trailers
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "Run gofmt on:"; echo "$unformatted"; exit 1; fi
+
+      - name: templ generate is up to date
+        run: |
+          go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate -path internal/web/views
+          git diff --exit-code -- internal/web/views
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+
+      - name: tests (race detector)
+        run: go test -race -count=1 ./...
+
+      - name: agent evaluation scorecard
+        run: |
+          go run ./cmd/agenteval -md scorecard.md
+          cat scorecard.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: worklog links
+        shell: pwsh
+        run: ./scripts/verify-worklog.ps1
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: build image
+        run: docker build --build-arg VERSION=${{ github.sha }} -t skillpilot-ai:ci .

@@ -204,7 +204,9 @@ Each DB test creates and drops its own database (`internal/testdb`). Coverage in
 
 **Agent evaluation suite.** `go run ./cmd/agenteval` scripts hostile and broken model behaviour and checks what the app actually did (tools run, rows changed, reply label). It covers completion without a pass, prompt injection in a submission, foreign step IDs, smuggled `user_id`, unknown tools, malformed arguments, tool floods and loops, a mid-loop drop, and every failure-lab mode. No API key needed; it also runs as a normal Go test. Latest scorecard: [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md).
 
-`go test -race` needs cgo/gcc, which wasn't available on the Windows machine this was built on, so it hasn't been run.
+**Race detector and lint.** `go test -race ./...` passes. It needs cgo, so on Windows run it in a container:
+`docker run --rm --network go-beyond-your-stack-starter_default -v "${PWD}:/src" -w /src -e REQUIRE_DB=1 -e TEST_DATABASE_URL=postgres://skillpilot:skillpilot@db:5432/skillpilot?sslmode=disable golang:1.27 go test -race ./...`.
+`staticcheck ./...` is clean. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs gofmt, a `templ generate` drift check, vet, staticcheck, the race-enabled suite against PostgreSQL, the agent scorecard, the worklog check and an image build. `make check` runs the same locally.
 
 UI templates are Templ files. After editing a `.templ`, run `go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate`. The generated `*_templ.go` files are committed, so a plain `go build` works without Templ installed.
 
