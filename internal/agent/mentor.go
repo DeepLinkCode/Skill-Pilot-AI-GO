@@ -49,7 +49,9 @@ type Reply struct {
 	Model     string
 	Tools     []ToolExecution
 	// Notice explains a fallback or degraded response to the user.
-	Notice    string
+	Notice string
+	// Trace is the timeline of the turn: LLM calls, provider attempts, tools and fallback.
+	Trace     []llm.Span
 	CreatedAt time.Time
 }
 
@@ -61,6 +63,7 @@ type Message struct {
 	Mode      Mode
 	Tools     []ToolExecution
 	Notice    string
+	Trace     []llm.Span
 	CreatedAt time.Time
 }
 
@@ -129,17 +132,23 @@ func (m *Mentor) Respond(ctx context.Context, userID int64, text string) (Reply,
 	}
 
 	start := time.Now()
+	trace := llm.NewTrace()
+	ctx = llm.WithTrace(ctx, trace)
 	provider := m.provider(ctx, userID)
 	reply, llmErr := m.runLLM(ctx, userID, provider, history, text)
 	if llmErr != nil {
 		m.log.Warn("mentor: llm path failed, using fallback", "user", userID, "kind", llm.KindOf(llmErr), "err", llmErr)
 		executed := reply.Tools
+		fbStart := time.Now()
 		reply = m.fallback(ctx, userID, text, executed)
+		trace.Add("fallback", "deterministic fallback", fbStart, nil, fallbackDetail(executed, text))
 		reply.Notice = llm.UserMessage(llmErr) + " " + fallbackNotice(executed)
 		reply.Provider = provider.Name()
 	}
+	reply.Trace = trace.Spans()
 
 	toolsJSON, _ := json.Marshal(reply.Tools)
+	traceJSON, _ := json.Marshal(reply.Trace)
 	errText := ""
 	if llmErr != nil {
 		errText = truncate(llmErr.Error(), 500)
@@ -149,12 +158,19 @@ func (m *Mentor) Respond(ctx context.Context, userID int64, text string) (Reply,
 			RETURNING id, created_at`, userID, reply.Content, string(reply.Mode)).Scan(&reply.MessageID, &reply.CreatedAt); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO agent_runs (user_id, message_id, mode, provider, model, tool_calls, error, latency_ms)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, userID, reply.MessageID, string(reply.Mode), reply.Provider, reply.Model,
-			toolsJSON, cmpOr(reply.Notice, errText), time.Since(start).Milliseconds())
+		_, err := tx.Exec(ctx, `INSERT INTO agent_runs (user_id, message_id, mode, provider, model, tool_calls, error, latency_ms, trace)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, userID, reply.MessageID, string(reply.Mode), reply.Provider, reply.Model,
+			toolsJSON, cmpOr(reply.Notice, errText), time.Since(start).Milliseconds(), traceJSON)
 		return err
 	})
 	return reply, err
+}
+
+func fallbackDetail(executed []ToolExecution, text string) string {
+	if len(executed) > 0 {
+		return "reported tools that already ran (not re-run)"
+	}
+	return "intent: " + string(ClassifyIntent(text))
 }
 
 func fallbackNotice(executed []ToolExecution) string {
@@ -194,7 +210,9 @@ func (m *Mentor) runLLM(ctx context.Context, userID int64, p llm.Provider, histo
 		if calls >= m.cfg.MaxToolCalls {
 			tools = nil // budget exhausted: force a final answer
 		}
+		done := llm.TraceFrom(ctx).Begin("llm", strings.TrimPrefix(p.Name(), "openai-compatible/"), time.Now())
 		resp, err := p.Generate(ctx, llm.Request{Messages: msgs, Tools: tools, Temperature: 0.3, MaxTokens: 900})
+		done(err, llmDetail(resp, err, tools == nil))
 		if err != nil {
 			return reply, err
 		}
@@ -232,11 +250,28 @@ func (m *Mentor) runLLM(ctx context.Context, userID int64, p llm.Provider, histo
 	}
 }
 
+func llmDetail(resp llm.Response, err error, final bool) string {
+	switch {
+	case err != nil:
+		return ""
+	case len(resp.ToolCalls) > 0:
+		return fmt.Sprintf("requested %d tool call(s)", len(resp.ToolCalls))
+	case final:
+		return "final answer (tool budget used)"
+	}
+	return "final answer"
+}
+
 func (m *Mentor) execute(ctx context.Context, userID int64, name string, args json.RawMessage) ToolExecution {
 	start := time.Now()
 	exec := ToolExecution{Name: name, Arguments: safeJSON(args)}
 	out, err := m.tools.Execute(ctx, userID, name, args)
 	exec.DurationMs = time.Since(start).Milliseconds()
+	var traceErr error
+	if err != nil {
+		traceErr = errors.New("tool error")
+	}
+	llm.TraceFrom(ctx).Add("tool", name, start, traceErr, "")
 	if err != nil {
 		exec.Error = toolErrorMessage(err)
 		if !errors.Is(err, ErrBadArguments) && !errors.Is(err, ErrUnknownTool) && !apperr.IsValidation(err) &&
@@ -272,7 +307,8 @@ func (m *Mentor) save(ctx context.Context, userID int64, content string) (int64,
 // History returns the last n messages for userID in chronological order, with run metadata for assistant messages.
 func (m *Mentor) History(ctx context.Context, userID int64, n int) ([]Message, error) {
 	rows, err := m.pool.Query(ctx, `SELECT * FROM (
-			SELECT am.id, am.role, am.content, am.mode, COALESCE(ar.tool_calls, '[]'::jsonb), COALESCE(ar.error, ''), am.created_at
+			SELECT am.id, am.role, am.content, am.mode, COALESCE(ar.tool_calls, '[]'::jsonb), COALESCE(ar.error, ''),
+				COALESCE(ar.trace, '[]'::jsonb), am.created_at
 			FROM agent_messages am LEFT JOIN agent_runs ar ON ar.message_id = am.id
 			WHERE am.user_id = $1 ORDER BY am.id DESC LIMIT $2) t
 		ORDER BY id`, userID, n)
@@ -282,10 +318,11 @@ func (m *Mentor) History(ctx context.Context, userID int64, n int) ([]Message, e
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Message, error) {
 		var msg Message
 		var mode string
-		var tools []byte
-		err := r.Scan(&msg.ID, &msg.Role, &msg.Content, &mode, &tools, &msg.Notice, &msg.CreatedAt)
+		var tools, trace []byte
+		err := r.Scan(&msg.ID, &msg.Role, &msg.Content, &mode, &tools, &msg.Notice, &trace, &msg.CreatedAt)
 		msg.Mode = Mode(mode)
 		_ = json.Unmarshal(tools, &msg.Tools)
+		_ = json.Unmarshal(trace, &msg.Trace)
 		return msg, err
 	})
 }

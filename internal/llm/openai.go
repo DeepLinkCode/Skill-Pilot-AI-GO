@@ -171,7 +171,9 @@ func (o *OpenAI) generate(ctx context.Context, model string, req Request, retrie
 			case <-time.After(delay):
 			}
 		}
+		started := time.Now()
 		resp, err := o.once(ctx, model, req, jsonMode)
+		TraceFrom(ctx).Add("attempt", model, started, err, fmt.Sprintf("attempt %d", attempt+1))
 		if err == nil {
 			return resp, nil
 		}

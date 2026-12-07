@@ -496,3 +496,15 @@ body.auth-page { min-height: 100vh; background:
 .radio-row input { width: auto; padding: 0; margin: 0; accent-color: var(--accent); flex: none; }
 .radio-row:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Agent turn timeline (SVG) */
+.trace { margin-top: .5rem; font-size: var(--fs-sm); }
+.trace summary { cursor: pointer; color: var(--text-2); }
+.trace-svg { display: block; width: 100%; max-width: 600px; margin: .4rem 0 .2rem; }
+.trace-label, .trace-dur { font-size: 11px; fill: var(--text-2); font-family: var(--mono); }
+.trace-bar { fill: var(--accent); }
+.span-attempt .trace-bar { fill: var(--accent-line); }
+.span-tool .trace-bar { fill: var(--ok); }
+.span-fallback .trace-bar { fill: var(--warn); }
+.span-fail .trace-bar { fill: var(--bad); }
+.span-fail .trace-label { fill: var(--bad-text); }

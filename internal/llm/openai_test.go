@@ -57,9 +57,15 @@ func TestOpenAIRetriesTransientThenSucceeds(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	resp, err := adapter(srv.URL, 2, time.Second).Generate(context.Background(), Request{Messages: []Message{{Role: RoleUser, Content: "x"}}})
+	trace := NewTrace()
+	ctx := WithTrace(context.Background(), trace)
+	resp, err := adapter(srv.URL, 2, time.Second).Generate(ctx, Request{Messages: []Message{{Role: RoleUser, Content: "x"}}})
 	if err != nil || resp.Content != "ok" || calls.Load() != 3 {
 		t.Fatalf("resp=%+v err=%v calls=%d", resp, err, calls.Load())
+	}
+	spans := trace.Spans()
+	if len(spans) != 3 || spans[0].Error != "rate_limited (HTTP 429)" || spans[1].Error != "unavailable (HTTP 502)" || !spans[2].OK {
+		t.Fatalf("every attempt should be traced with its error kind: %+v", spans)
 	}
 }
 

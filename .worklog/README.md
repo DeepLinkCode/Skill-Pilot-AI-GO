@@ -125,6 +125,11 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **When / area / context:** day 3 · failure handling, demo. Judges score how the agent copes with LLM failure, but the one outage switch only showed a 503, not timeouts, 429s, bad keys, junk output or a failure after a tool already ran.
 - **Options / choice / why / agent:** (a) fault flags inside the HTTP adapter; (b) a fake upstream server; (c) **chosen**: `llm.Simulate(mode)`, a provider that fails as `unavailable`, `timeout` (honours the deadline), `rate_limited`, `auth`, `invalid_output` (a 200 with an empty body, caught by our own validation) or `mid_loop` (one real read-only tool call, then a drop). Stored per user in `users.llm_failure_mode` (migration 005, old boolean kept in sync) and picked on Settings. No production code path is bypassed. The agent proposed `mid_loop` to prove executed tools are never re-run; a table test drives every mode through the mentor. Commits: `Decision: D19`.
 
+### D20. Every mentor turn records a timeline: model calls, provider attempts, tools, fallback
+
+- **When / area / context:** day 3 · agent setup, observability. Tool calls were logged, but not *why* a turn was slow or how it recovered: retries, fallback models and the switch to the deterministic path were invisible to users and reviewers.
+- **Options / choice / why / agent:** (a) OpenTelemetry with an exporter (new infra for one screen); (b) more log lines; (c) **chosen**: a tiny `llm.Trace` carried in the context. The agent loop, the HTTP adapter (each attempt and model) and the tools add spans with only names, timings and error kinds, never prompts or keys. They are stored as `agent_runs.trace` (migration 006), returned by the API and drawn as a server-rendered SVG timeline under each reply (attributes only, so the CSP holds). The agent made parent spans reserve their slot first so retries nest under their call. Commits: `Decision: D20`.
+
 ## Anything else
 
 - **Verified:** `REQUIRE_DB=1 go test ./...` and `go vet ./...` (all pass), Docker build and run, browser walk-throughs, the Auth0 flow against a fake OIDC provider (day 2), every page in Light/Dark/System on desktop and mobile, and live Gemini replies with tool calls (day 3). **Not verified:** `go test -race` (needs cgo, unavailable here).

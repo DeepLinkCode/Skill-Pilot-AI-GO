@@ -46,7 +46,7 @@ func (s *Server) sendMentor(w http.ResponseWriter, r *http.Request) {
 	}
 	user := agent.Message{Role: "user", Content: text, CreatedAt: reply.CreatedAt}
 	bot := agent.Message{ID: reply.MessageID, Role: "assistant", Content: reply.Content, Mode: reply.Mode,
-		Tools: reply.Tools, Notice: reply.Notice, CreatedAt: reply.CreatedAt}
+		Tools: reply.Tools, Notice: reply.Notice, Trace: reply.Trace, CreatedAt: reply.CreatedAt}
 	w.Header().Set("HX-Trigger", `{"chatSent":true}`)
 	s.render(w, r, http.StatusOK, views.ChatExchange(user, bot))
 }
@@ -131,7 +131,7 @@ func (s *Server) apiMentor(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mode": reply.Mode, "provider": reply.Provider, "model": reply.Model,
-		"content": reply.Content, "notice": reply.Notice, "tool_calls": reply.Tools,
+		"content": reply.Content, "notice": reply.Notice, "tool_calls": reply.Tools, "trace": reply.Trace,
 	})
 }
 

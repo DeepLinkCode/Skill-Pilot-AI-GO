@@ -1,6 +1,9 @@
 package views
 
-import "skillpilot/internal/agent"
+import (
+	"skillpilot/internal/agent"
+	"skillpilot/internal/llm"
+)
 
 templ MentorPage(c Chrome, d MentorData) {
 	@Layout(c) {
@@ -93,6 +96,9 @@ templ ChatMessage(m agent.Message) {
 		if m.Role == "assistant" && m.Notice != "" && m.Mode == agent.ModeFallback {
 			<p class="msg-notice">{ m.Notice }</p>
 		}
+		if len(m.Trace) > 0 {
+			@TraceTimeline(m.Trace)
+		}
 		if len(m.Tools) > 0 {
 			<details class="tools">
 				<summary>{ itoa(len(m.Tools)) } tool call(s): { toolNames(m.Tools) }</summary>
@@ -133,4 +139,23 @@ templ ThinkingBubble() {
 			<div class="thinking-bar" aria-hidden="true"><span></span></div>
 		</div>
 	</div>
+}
+
+// TraceTimeline shows how one mentor turn unfolded: model calls, provider attempts (retries and
+// fallback models), tool executions and the deterministic fallback, on one time axis.
+templ TraceTimeline(spans []llm.Span) {
+	<details class="trace">
+		<summary>Timeline · { itoa(len(spans)) } steps · { traceTotal(spans) }</summary>
+		<svg class="trace-svg" viewBox={ traceViewBox(spans) } height={ traceHeight(spans) } role="img" aria-label="Turn timeline">
+			for _, r := range traceRows(spans) {
+				<g class={ r.Class }>
+					<title>{ r.TitleText }</title>
+					<text x="4" y={ itoa(r.TextY) } class="trace-label">{ r.Label }</text>
+					<rect x={ ftoa(r.X) } y={ itoa(r.Y) } width={ ftoa(r.W) } height="14" rx="3" class="trace-bar"></rect>
+					<text x="596" y={ itoa(r.TextY) } text-anchor="end" class="trace-dur">{ r.Duration }</text>
+				</g>
+			}
+		</svg>
+		<p class="small muted">Hover a bar for details. Red bars failed; only error kinds are recorded, never prompts or keys.</p>
+	</details>
 }

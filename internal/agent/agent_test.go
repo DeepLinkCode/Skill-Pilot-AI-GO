@@ -287,3 +287,30 @@ func TestMentorFailureLabModes(t *testing.T) {
 		})
 	}
 }
+
+func TestMentorRecordsTraceTimeline(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	p := &llm.Scripted{Steps: []llm.Step{
+		{Response: llm.Response{ToolCalls: []llm.ToolCall{call("1", "get_progress", `{}`)}}},
+		{Err: &llm.Error{Kind: llm.KindUnavailable, Status: 503, Message: "down"}},
+	}}
+	reply, err := e.mentor(p, 4).Respond(ctx, e.userID, "What should I do next?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, s := range reply.Trace {
+		kinds = append(kinds, s.Kind)
+	}
+	if got := strings.Join(kinds, ","); got != "llm,tool,llm,fallback" {
+		t.Fatalf("trace order: %s (%+v)", got, reply.Trace)
+	}
+	if reply.Trace[2].OK || reply.Trace[2].Error != "unavailable (HTTP 503)" {
+		t.Fatalf("failed call must carry its error kind: %+v", reply.Trace[2])
+	}
+	msgs, err := e.mentor(p, 4).History(ctx, e.userID, 2)
+	if err != nil || len(msgs) != 2 || len(msgs[1].Trace) != 4 {
+		t.Fatalf("trace must persist with the run: %v %+v", err, msgs)
+	}
+}
