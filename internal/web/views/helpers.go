@@ -70,6 +70,8 @@ type AIStatus struct {
 	Configured bool
 	Name       string
 	Simulated  bool
+	// FailureMode and FailureLabel describe the active failure lab mode when Simulated.
+	FailureMode, FailureLabel string
 }
 
 type navItem struct{ Key, Label, Href, Icon string }

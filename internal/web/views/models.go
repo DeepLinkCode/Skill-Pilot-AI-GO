@@ -89,4 +89,9 @@ type SettingsData struct {
 	Stats   agent.RunStats
 	Errors  map[string]string
 	Config  map[string]string
+	// FailureModes are the failure lab options (excluding "off").
+	FailureModes []Option
 }
+
+// Option is a value/label pair for radio groups and selects.
+type Option struct{ Value, Label string }

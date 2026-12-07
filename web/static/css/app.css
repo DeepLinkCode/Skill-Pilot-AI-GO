@@ -489,3 +489,10 @@ body.auth-page { min-height: 100vh; background:
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* Failure lab */
+.failure-lab fieldset { border: 0; padding: 0; margin: .25rem 0 .75rem; display: grid; gap: .35rem; }
+.radio-row { flex-direction: row; align-items: center; color: var(--text); font-weight: 450; gap: .55rem; font-size: var(--fs-sm); cursor: pointer; padding: .35rem .5rem; border-radius: var(--radius-sm); border: 1px solid var(--border-2); }
+.radio-row input { width: auto; padding: 0; margin: 0; accent-color: var(--accent); flex: none; }
+.radio-row:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

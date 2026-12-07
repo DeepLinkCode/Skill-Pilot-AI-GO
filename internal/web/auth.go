@@ -45,7 +45,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		Theme:    s.theme(r),
 		Local:    s.Config.Auth.Mode == config.AuthLocal,
 		Next:     auth.SafeReturnTo(r.URL.Query().Get("next")),
-		AI:       s.aiStatus(false),
+		AI:       s.aiStatus(""),
 		Notice:   loginMessages[r.URL.Query().Get("m")],
 		Provider: "Auth0",
 	}

@@ -111,7 +111,7 @@ docker compose --profile app restart app   # sessions and data survive (stored i
 - The user ID only ever comes from the session; stores filter every query by it, so changing an ID in a URL returns 404.
 - CSRF: Go's `CrossOriginProtection` with every allowed origin trusted, plus SameSite cookies. XSS: Templ escaping and a strict CSP (`script-src 'self'; style-src 'self'; form-action 'self' https:`).
 - Tokens, codes, cookies and secrets are never logged or returned. Auth errors show fixed messages, and panics give a generic 500 page with the stack trace only in the server log.
-- The outage simulation only affects the signed-in user's own provider and shows no internal details.
+- The failure lab only affects the signed-in user's own provider and shows no internal details.
 
 ## Architecture
 
@@ -180,7 +180,7 @@ The domain packages never import `web`. The LLM never sees SQL, and it never get
 | Malformed tool arguments / unknown tool | Error returned to the model as a tool result; shown in the trace |
 | Database down | `/healthz` returns 503 `degraded`; handlers return a safe 500 message, details only in logs |
 
-**Demo the outage path:** *Settings → Turn outage simulation on*. Your provider is swapped for one that returns HTTP 503, so the real error path runs.
+**Failure lab:** *Settings → Failure lab* swaps your provider for one that fails in a chosen way: provider down (503), timeout, rate limited (429), bad credentials (401), invalid output (a 200 with an empty body) or *mid-loop* (one real tool call, then a drop). The real error path runs every time, so you can watch classification, the notice, the labelled fallback and the "executed tools are never re-run" rule.
 
 ## Testing
 
@@ -213,7 +213,7 @@ UI templates are Templ files. After editing a `.templ`, run `go run github.com/a
 3. **Path**: *Generate roadmap*. Golang comes first because the other Go steps wait on it.
 4. **Progress**: complete milestone 1 → the toast names the next step → *Accept level*.
 5. **Agent**: *AI Mentor* → "Give me a coding challenge" → paste a solution in a ``` block → evaluation.
-6. **Adapt**: switch the goal to *AI Agent Engineer* → *Replan* → v2 shows kept/added/dropped/preserved. Then *Settings → simulate outage*, ask again, and you get a labelled fallback.
+6. **Adapt**: switch the goal to *AI Agent Engineer* → *Replan* → v2 shows kept/added/dropped/preserved. Then *Settings → Failure lab → Fails mid-loop*, ask again, and you get a labelled fallback.
 
 ## Known limitations
 

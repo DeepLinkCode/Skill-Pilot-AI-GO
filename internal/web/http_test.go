@@ -248,6 +248,20 @@ func TestDemoJourney(t *testing.T) {
 	expect(t, res, body, 200, "AI outage simulated")
 	res, body = c.post("/mentor", url.Values{"message": {"What should I do next?"}})
 	expect(t, res, body, 200, "Fallback", "unavailable")
+
+	// Failure lab: a specific mode, an unknown mode, and switching off.
+	res, body = c.post("/settings/simulate", url.Values{"mode": {"rate_limited"}})
+	expect(t, res, body, 200, "Rate limited (HTTP 429)")
+	res, body = c.post("/mentor", url.Values{"message": {"What should I do next?"}})
+	expect(t, res, body, 200, "Fallback", "rate-limiting")
+	res, _ = c.post("/settings/simulate", url.Values{"mode": {"drop_tables"}})
+	if res.StatusCode != http.StatusUnprocessableEntity && res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown mode: status %d", res.StatusCode)
+	}
+	res, body = c.post("/settings/simulate", url.Values{"mode": {"none"}})
+	if res.StatusCode != 200 || strings.Contains(body, "ai-badge warn") {
+		t.Fatalf("mode none should clear the badge: %d", res.StatusCode)
+	}
 }
 
 func mustGet(c *client, path string) string {

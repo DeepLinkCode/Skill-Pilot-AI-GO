@@ -110,7 +110,7 @@ func (s *Server) Routes() http.Handler {
 			r.Get("/mentor", s.mentorPage)
 			r.Post("/mentor/clear", s.clearMentor)
 			r.Get("/settings", s.settingsPage)
-			r.Post("/settings/simulate", s.toggleSimulate)
+			r.Post("/settings/simulate", s.setFailureMode)
 			r.Post("/settings/demo-reset", s.resetDemo)
 
 			r.Get("/api/v1/profile", s.apiProfile)

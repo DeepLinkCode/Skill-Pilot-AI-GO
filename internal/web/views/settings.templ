@@ -28,19 +28,25 @@ templ SettingsPage(c Chrome, d SettingsData) {
 				</dl>
 			</article>
 			<article class="card">
-				<h2 class="card-title">Simulate an LLM outage</h2>
+				<h2 class="card-title">Failure lab</h2>
 				<p class="small muted">
-					When on, the mentor and the evaluator use a provider that fails with HTTP 503, so the real error-handling path runs:
-					classification, user message, deterministic fallback, and the “Fallback” label. Only affects your profile.
+					Replace the LLM with a provider that fails in a chosen way, so the real error path runs:
+					classification, a plain-language notice, the deterministic fallback and the “Fallback” label.
+					Only affects your profile; the evaluator falls back to the heuristic check.
 				</p>
-				<form method="post" action="/settings/simulate" hx-post="/settings/simulate" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
-					<input type="hidden" name="on" value={ boolStr(!d.Profile.SimulateFailure) }/>
-					if d.Profile.SimulateFailure {
-						<button class="btn primary" type="submit">Turn outage simulation off</button>
-					} else {
-						<button class="btn" type="submit">Turn outage simulation on</button>
-					}
+				<form class="failure-lab" method="post" action="/settings/simulate" hx-post="/settings/simulate" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+					<fieldset>
+						<legend class="sr-only">Simulated failure</legend>
+						@failureOption("none", "Off (real provider)", d.AI.FailureMode == "")
+						for _, m := range d.FailureModes {
+							@failureOption(m.Value, m.Label, d.AI.FailureMode == m.Value)
+						}
+					</fieldset>
+					<button class="btn primary" type="submit">Apply</button>
 				</form>
+				if d.AI.Simulated {
+					<p class="alert warn small">Simulating <strong>{ d.AI.FailureLabel }</strong>. Ask the mentor anything to watch it recover.</p>
+				}
 				</article>
 		</section>
 		<section class="grid g2">
@@ -94,4 +100,11 @@ templ SettingsPage(c Chrome, d SettingsData) {
 </article>
 		</section>
 	}
+}
+
+templ failureOption(value, label string, checked bool) {
+	<label class="radio-row">
+		<input type="radio" name="mode" value={ value } checked?={ checked }/>
+		<span>{ label }</span>
+	</label>
 }

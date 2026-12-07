@@ -7,6 +7,7 @@ import (
 
 	"skillpilot/internal/apperr"
 	"skillpilot/internal/goals"
+	"skillpilot/internal/llm"
 	"skillpilot/internal/profile"
 	"skillpilot/internal/roadmap"
 	"skillpilot/internal/skills"
@@ -456,18 +457,38 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stats, _ := s.Mentor.Stats(r.Context(), c.User.ID)
-	s.render(w, r, http.StatusOK, views.SettingsPage(c, views.SettingsData{Profile: c.User, AI: c.AI, Stats: stats, Config: s.ConfigSummary()}))
+	s.render(w, r, http.StatusOK, views.SettingsPage(c, views.SettingsData{Profile: c.User, AI: c.AI, Stats: stats, Config: s.ConfigSummary(), FailureModes: failureOptions()}))
 }
 
-func (s *Server) toggleSimulate(w http.ResponseWriter, r *http.Request) {
-	on := r.PostFormValue("on") == "true"
-	if err := s.Profiles.SetSimulateFailure(r.Context(), uid(r), on); err != nil {
+func failureOptions() []views.Option {
+	out := make([]views.Option, 0, len(llm.FailureModes))
+	for _, m := range llm.FailureModes {
+		out = append(out, views.Option{Value: string(m), Label: m.Label()})
+	}
+	return out
+}
+
+// setFailureMode switches the per-user failure lab. It accepts mode=<llm.FailureMode>, or the
+// original on=true|false switch (true = provider unavailable).
+func (s *Server) setFailureMode(w http.ResponseWriter, r *http.Request) {
+	mode := llm.FailureMode(r.PostFormValue("mode"))
+	if mode == "" {
+		mode = llm.FailNone
+		if r.PostFormValue("on") == "true" {
+			mode = llm.FailUnavailable
+		}
+	}
+	if !mode.Valid() {
+		s.fail(w, r, apperr.Invalid("mode", "unknown failure mode"))
+		return
+	}
+	if err := s.Profiles.SetFailureMode(r.Context(), uid(r), string(mode)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	msg := "LLM outage simulation off"
-	if on {
-		msg = "LLM outage simulation on — mentor and evaluator will fall back"
+	msg := "LLM failure simulation off"
+	if mode != llm.FailNone {
+		msg = "Simulating: " + mode.Label() + " — mentor and evaluator will fall back"
 	}
 	if !isHTMX(r) {
 		back(w, r, "/settings", msg)

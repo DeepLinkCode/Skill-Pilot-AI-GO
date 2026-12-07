@@ -40,10 +40,12 @@ type Profile struct {
 	LearningStyle   string
 	IsDemo          bool
 	SimulateFailure bool
-	Theme           string
-	ActiveGoalID    *int64
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// FailureMode is the simulated LLM failure ("none" when off); see llm.FailureMode.
+	FailureMode  string
+	Theme        string
+	ActiveGoalID *int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // Input is the editable part of a profile.
@@ -123,12 +125,12 @@ func NewStore(pool *pgxpool.Pool, graph *skills.Graph) *Store {
 }
 
 const profileCols = `id, display_name, job_title, experience_years, career_goal, hours_per_week,
-	learning_style, is_demo, simulate_llm_failure, theme, active_goal_id, created_at, updated_at`
+	learning_style, is_demo, simulate_llm_failure, llm_failure_mode, theme, active_goal_id, created_at, updated_at`
 
 func scanProfile(row pgx.Row) (Profile, error) {
 	var p Profile
 	err := row.Scan(&p.ID, &p.DisplayName, &p.JobTitle, &p.ExperienceYears, &p.CareerGoal,
-		&p.HoursPerWeek, &p.LearningStyle, &p.IsDemo, &p.SimulateFailure, &p.Theme, &p.ActiveGoalID, &p.CreatedAt, &p.UpdatedAt)
+		&p.HoursPerWeek, &p.LearningStyle, &p.IsDemo, &p.SimulateFailure, &p.FailureMode, &p.Theme, &p.ActiveGoalID, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, apperr.ErrNotFound
 	}
@@ -246,9 +248,11 @@ func (s *Store) RemoveSkill(ctx context.Context, userID int64, skillID int) erro
 	return nil
 }
 
-// SetSimulateFailure toggles the demo switch that replaces the LLM with a failing provider.
-func (s *Store) SetSimulateFailure(ctx context.Context, userID int64, on bool) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE users SET simulate_llm_failure = $2, updated_at = now() WHERE id = $1`, userID, on)
+// SetFailureMode stores the simulated LLM failure for userID ("none" turns it off). The caller
+// validates mode; the database CHECK constraint rejects anything else.
+func (s *Store) SetFailureMode(ctx context.Context, userID int64, mode string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE users SET llm_failure_mode = $2, simulate_llm_failure = ($2 <> 'none'), updated_at = now()
+		WHERE id = $1`, userID, mode)
 	if err != nil {
 		return err
 	}

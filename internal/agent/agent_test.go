@@ -261,3 +261,29 @@ func TestClassifyIntent(t *testing.T) {
 		}
 	}
 }
+
+func TestMentorFailureLabModes(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	llm.SimulatedTimeout = 30 * time.Millisecond
+	for _, mode := range llm.FailureModes {
+		t.Run(string(mode), func(t *testing.T) {
+			reply, err := e.mentor(llm.Simulate(mode), 4).Respond(ctx, e.userID, "What am I missing for my goal?")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reply.Mode != agent.ModeFallback || reply.Notice == "" {
+				t.Fatalf("every failure must end in a labelled fallback: %+v", reply)
+			}
+			if mode == llm.FailMidLoop {
+				if len(reply.Tools) != 1 || reply.Tools[0].Name != "get_progress" || !strings.Contains(reply.Content, "already ran") {
+					t.Fatalf("mid-loop failure must keep the executed tool and not re-run: %+v", reply)
+				}
+				return
+			}
+			if !strings.Contains(reply.Content, "coverage") {
+				t.Fatalf("fallback should answer the gap question: %q", reply.Content)
+			}
+		})
+	}
+}

@@ -15,6 +15,7 @@ import (
 
 	"skillpilot/internal/apperr"
 	"skillpilot/internal/config"
+	"skillpilot/internal/llm"
 	"skillpilot/internal/web/views"
 )
 
@@ -179,7 +180,7 @@ func (s *Server) chrome(r *http.Request, title, active string) (views.Chrome, er
 	if err != nil {
 		return views.Chrome{}, err
 	}
-	c := views.Chrome{Title: title, Active: active, User: p, AI: s.aiStatus(p.SimulateFailure),
+	c := views.Chrome{Title: title, Active: active, User: p, AI: s.aiStatus(p.FailureMode),
 		Flash: truncate(r.URL.Query().Get("flash"), 200), Theme: p.Theme, Path: r.URL.Path}
 	if s.Config.Auth.Mode == config.AuthAuth0 {
 		if id, err := s.Auth.IdentityOf(r.Context(), p.ID); err == nil {
@@ -189,8 +190,13 @@ func (s *Server) chrome(r *http.Request, title, active string) (views.Chrome, er
 	return c, nil
 }
 
-func (s *Server) aiStatus(simulated bool) views.AIStatus {
-	return views.AIStatus{Configured: s.Config.LLM.Enabled(), Name: s.Config.LLM.Model, Simulated: simulated}
+func (s *Server) aiStatus(failureMode string) views.AIStatus {
+	m := llm.FailureMode(failureMode)
+	ai := views.AIStatus{Configured: s.Config.LLM.Enabled(), Name: s.Config.LLM.Model}
+	if m != llm.FailNone && m.Valid() {
+		ai.Simulated, ai.FailureMode, ai.FailureLabel = true, string(m), m.Label()
+	}
+	return ai
 }
 
 func uid(r *http.Request) int64 { id, _ := userID(r.Context()); return id }

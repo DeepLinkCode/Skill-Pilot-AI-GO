@@ -57,10 +57,12 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, g *skills.Grap
 	return a
 }
 
-// ProviderFor returns the LLM provider for userID, honouring the per-user outage simulation.
+// ProviderFor returns the LLM provider for userID, honouring the per-user failure lab mode.
 func (a *App) ProviderFor(ctx context.Context, userID int64) llm.Provider {
-	if p, err := a.Profiles.Get(ctx, userID); err == nil && p.SimulateFailure {
-		return llm.Failing{Kind: llm.KindUnavailable}
+	if p, err := a.Profiles.Get(ctx, userID); err == nil {
+		if sim := llm.Simulate(llm.FailureMode(p.FailureMode)); sim != nil {
+			return sim
+		}
 	}
 	return a.Provider
 }

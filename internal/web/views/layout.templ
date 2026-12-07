@@ -96,7 +96,7 @@ templ ThemeSwitch(current string) {
 
 templ AIBadge(ai AIStatus) {
 	if ai.Simulated {
-		<a href="/settings" class="ai-badge warn" title="AI provider outage is being simulated">
+		<a href="/settings" class="ai-badge warn" title={ "Failure lab: " + ai.FailureLabel }>
 			<span class="dot"></span>AI outage simulated
 		</a>
 	} else if ai.Configured {
