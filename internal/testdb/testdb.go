@@ -6,6 +6,7 @@ package testdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -38,32 +39,37 @@ func New(t testing.TB) *pgxpool.Pool {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-
-	admin, err := pgx.Connect(ctx, URL())
-	if err != nil {
+	pool, drop, err := Provision(ctx)
+	if errors.Is(err, ErrUnavailable) {
 		if os.Getenv("REQUIRE_DB") == "1" {
 			t.Fatalf("test database unavailable: %v", err)
 		}
-		t.Skipf("skipping: test database unavailable (%v); start it with `docker compose up -d db`", err)
+		t.Skipf("skipping: %v; start it with `docker compose up -d db`", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(drop)
+	return pool
+}
+
+// ErrUnavailable means the PostgreSQL server could not be reached.
+var ErrUnavailable = errors.New("test database unavailable")
+
+// Provision creates a fresh, fully migrated scratch database on the server at URL() and
+// returns a pool to it plus a function that drops it. It backs New and cmd/agenteval.
+func Provision(ctx context.Context) (*pgxpool.Pool, func(), error) {
+	admin, err := pgx.Connect(ctx, URL())
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer admin.Close(ctx)
 
 	name := fmt.Sprintf("sp_test_%d_%d_%d", os.Getpid(), time.Now().UnixNano()%1e6, counter.Add(1))
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
-		t.Fatalf("create test database: %v", err)
+		return nil, nil, fmt.Errorf("create test database: %w", err)
 	}
-
-	u, err := url.Parse(URL())
-	if err != nil {
-		t.Fatalf("parse url: %v", err)
-	}
-	u.Path = "/" + name
-	pool, err := database.Connect(ctx, u.String())
-	if err != nil {
-		t.Fatalf("connect test database: %v", err)
-	}
-	t.Cleanup(func() {
-		pool.Close()
+	drop := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		c, err := pgx.Connect(ctx, URL())
@@ -72,10 +78,23 @@ func New(t testing.TB) *pgxpool.Pool {
 		}
 		defer c.Close(ctx)
 		_, _ = c.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
-	})
-
-	if _, err := database.Migrate(ctx, pool, skillpilot.Migrations, "migrations"); err != nil {
-		t.Fatalf("migrate: %v", err)
 	}
-	return pool
+
+	u, err := url.Parse(URL())
+	if err != nil {
+		drop()
+		return nil, nil, fmt.Errorf("parse url: %w", err)
+	}
+	u.Path = "/" + name
+	pool, err := database.Connect(ctx, u.String())
+	if err != nil {
+		drop()
+		return nil, nil, fmt.Errorf("connect test database: %w", err)
+	}
+	cleanup := func() { pool.Close(); drop() }
+	if _, err := database.Migrate(ctx, pool, skillpilot.Migrations, "migrations"); err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("migrate: %w", err)
+	}
+	return pool, cleanup, nil
 }

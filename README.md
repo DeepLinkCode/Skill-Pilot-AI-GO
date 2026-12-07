@@ -202,6 +202,8 @@ Each DB test creates and drops its own database (`internal/testdb`). Coverage in
 - evaluation validation and pass-rule override, tool argument validation, completion guard, the bounded loop, and every fallback path
 - a full HTTP demo journey, cross-user ownership (404), forged cookies, cross-site POST rejection, and the mentor JSON API
 
+**Agent evaluation suite.** `go run ./cmd/agenteval` scripts hostile and broken model behaviour and checks what the app actually did (tools run, rows changed, reply label). It covers completion without a pass, prompt injection in a submission, foreign step IDs, smuggled `user_id`, unknown tools, malformed arguments, tool floods and loops, a mid-loop drop, and every failure-lab mode. No API key needed; it also runs as a normal Go test. Latest scorecard: [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md).
+
 `go test -race` needs cgo/gcc, which wasn't available on the Windows machine this was built on, so it hasn't been run.
 
 UI templates are Templ files. After editing a `.templ`, run `go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate`. The generated `*_templ.go` files are committed, so a plain `go build` works without Templ installed.
