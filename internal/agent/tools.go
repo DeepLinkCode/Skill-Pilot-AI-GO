@@ -27,6 +27,14 @@ type Tool struct {
 	// Mutates marks tools with side effects; they are never re-run by the fallback.
 	Mutates bool
 	run     func(ctx context.Context, userID int64, args json.RawMessage) (any, error)
+	// propose, if set, decides whether a call needs the user's approval before it runs.
+	propose func(ctx context.Context, userID int64, args json.RawMessage) (Proposal, error)
+}
+
+// Proposal describes a model-requested change that waits for the user's approval.
+type Proposal struct {
+	Needed  bool
+	Summary string // shown to the user next to Approve / Reject
 }
 
 // newTool adapts a typed function into a Tool. Arguments are decoded strictly
@@ -36,23 +44,45 @@ func newTool[In any, Out any](name, desc, schema string, mutates bool, fn func(c
 		Spec:    llm.ToolSpec{Name: name, Description: desc, Parameters: json.RawMessage(schema)},
 		Mutates: mutates,
 		run: func(ctx context.Context, userID int64, raw json.RawMessage) (any, error) {
-			var in In
-			if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
-				raw = json.RawMessage("{}")
-			}
-			dec := json.NewDecoder(bytes.NewReader(raw))
-			dec.DisallowUnknownFields()
-			if err := dec.Decode(&in); err != nil {
-				return nil, fmt.Errorf("%w: %v", ErrBadArguments, err)
-			}
-			if v, ok := any(&in).(Validator); ok {
-				if err := v.Validate(); err != nil {
-					return nil, fmt.Errorf("%w: %v", ErrBadArguments, err)
-				}
+			in, err := decode[In](raw)
+			if err != nil {
+				return nil, err
 			}
 			return fn(ctx, userID, in)
 		},
 	}
+}
+
+// confirmWhen makes t ask for the user's approval whenever fn says so. fn sees the same
+// strictly decoded, validated input as the tool and should also check ownership, so a bad
+// call fails at once instead of becoming a proposal.
+func confirmWhen[In any](t Tool, fn func(context.Context, int64, In) (Proposal, error)) Tool {
+	t.propose = func(ctx context.Context, userID int64, raw json.RawMessage) (Proposal, error) {
+		in, err := decode[In](raw)
+		if err != nil {
+			return Proposal{}, err
+		}
+		return fn(ctx, userID, in)
+	}
+	return t
+}
+
+func decode[In any](raw json.RawMessage) (In, error) {
+	var in In
+	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
+		raw = json.RawMessage("{}")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		return in, fmt.Errorf("%w: %v", ErrBadArguments, err)
+	}
+	if v, ok := any(&in).(Validator); ok {
+		if err := v.Validate(); err != nil {
+			return in, fmt.Errorf("%w: %v", ErrBadArguments, err)
+		}
+	}
+	return in, nil
 }
 
 // Registry is an allow-list of tools.
@@ -90,6 +120,18 @@ func (r *Registry) Execute(ctx context.Context, userID int64, name string, args 
 		return nil, fmt.Errorf("%w: %q", ErrUnknownTool, name)
 	}
 	return t.run(ctx, userID, args)
+}
+
+// Propose reports whether running name with args needs the user's approval first.
+func (r *Registry) Propose(ctx context.Context, userID int64, name string, args json.RawMessage) (Proposal, error) {
+	t, ok := r.tools[name]
+	if !ok {
+		return Proposal{}, fmt.Errorf("%w: %q", ErrUnknownTool, name)
+	}
+	if t.propose == nil {
+		return Proposal{}, nil
+	}
+	return t.propose(ctx, userID, args)
 }
 
 // toolErrorMessage is the safe error text returned to the model and shown in the UI.

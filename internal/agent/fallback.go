@@ -56,13 +56,16 @@ func ClassifyIntent(text string) Intent {
 
 // fallback answers deterministically by calling the same tools. Tools already
 // executed during a failed LLM attempt are reported instead of being re-run.
-func (m *Mentor) fallback(ctx context.Context, userID int64, text string, executed []ToolExecution) Reply {
-	reply := Reply{Mode: ModeFallback, Tools: executed}
+func (m *Mentor) fallback(ctx context.Context, userID int64, text string, done Reply) Reply {
+	executed := done.Tools
+	reply := Reply{Mode: ModeFallback, Tools: executed, Actions: done.Actions}
 	if len(executed) > 0 {
 		var b strings.Builder
 		b.WriteString("The AI provider failed part-way through, so here are the results of the actions that already ran:\n")
 		for _, ex := range executed {
-			if ex.OK {
+			if ex.Pending {
+				fmt.Fprintf(&b, "\n• %s — proposed, waiting for your approval below", ex.Name)
+			} else if ex.OK {
 				fmt.Fprintf(&b, "\n• %s — %s", ex.Name, summarizeResult(ex))
 			} else {
 				fmt.Fprintf(&b, "\n• %s — failed: %s", ex.Name, ex.Error)
@@ -74,9 +77,8 @@ func (m *Mentor) fallback(ctx context.Context, userID int64, text string, execut
 
 	run := func(name string, args any) (ToolExecution, bool) {
 		raw, _ := json.Marshal(args)
-		ex := m.execute(ctx, userID, name, raw)
-		reply.Tools = append(reply.Tools, ex)
-		return ex, ex.OK
+		ex := m.call(ctx, userID, name, raw, &reply)
+		return ex, ex.OK && !ex.Pending
 	}
 
 	switch ClassifyIntent(text) {
@@ -88,7 +90,14 @@ func (m *Mentor) fallback(ctx context.Context, userID int64, text string, execut
 		reply.Content = cond(ok, func() string { return "Your roadmap is ready.\n" + renderPath(ex) }, "I couldn't generate a roadmap: "+ex.Error)
 	case IntentReplan:
 		ex, ok := run("replan_learning_path", map[string]any{"reason": "requested in mentor chat"})
-		reply.Content = cond(ok, func() string { return renderReplan(ex) }, "I couldn't replan: "+ex.Error)
+		switch {
+		case ex.Pending:
+			reply.Content = "I've prepared a replan of your roadmap. Nothing changes until you approve it below; completed work is carried forward."
+		case ok:
+			reply.Content = renderReplan(ex)
+		default:
+			reply.Content = "I couldn't replan: " + ex.Error
+		}
 	case IntentChallenge:
 		ex, ok := run("get_progress", map[string]any{})
 		reply.Content = cond(ok, func() string { return renderChallenge(ex) }, "I couldn't load your roadmap: "+ex.Error)

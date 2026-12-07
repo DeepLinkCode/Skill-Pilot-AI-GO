@@ -235,13 +235,25 @@ func TestDemoJourney(t *testing.T) {
 	res, body = c.post("/mentor", url.Values{"message": {""}})
 	expect(t, res, body, 422)
 
+	// A replan requested in chat waits for approval; approving it runs it once.
+	res, body = c.post("/mentor", url.Values{"message": {"Please replan my roadmap"}})
+	expect(t, res, body, 200, "Needs your approval", "Approve")
+	m := regexp.MustCompile(`/mentor/actions/(\d+)/approve`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatal("no approve URL in the reply")
+	}
+	res, body = c.post("/mentor/actions/"+m[1]+"/approve", url.Values{})
+	expect(t, res, body, 200, "Approved")
+	res, body = c.post("/mentor/actions/"+m[1]+"/approve", url.Values{})
+	expect(t, res, body, 409)
+
 	// Goal change → adaptive replan keeps history.
 	res, body = c.post("/goals/activate", url.Values{"template": {"ai-agent-engineer"}})
 	expect(t, res, body, 200, "AI Agent Engineer", "Replan roadmap")
 	res, body = c.post("/roadmap/build", url.Values{"reason": {"goal changed"}})
-	expect(t, res, body, 200, "Version 2", "What changed in this version")
+	expect(t, res, body, 200, "Version 3", "What changed in this version")
 	res, body = c.get("/api/v1/roadmap")
-	expect(t, res, body, 200, `"version":2`)
+	expect(t, res, body, 200, `"version":3`)
 
 	// Simulated outage toggles the badge and mentor stays functional.
 	res, body = c.post("/settings/simulate", url.Values{"on": {"true"}})

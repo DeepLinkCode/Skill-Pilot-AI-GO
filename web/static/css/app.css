@@ -508,3 +508,12 @@ body.auth-page { min-height: 100vh; background:
 .span-fallback .trace-bar { fill: var(--warn); }
 .span-fail .trace-bar { fill: var(--bad); }
 .span-fail .trace-label { fill: var(--bad-text); }
+
+/* Mentor proposals that need approval */
+.action-card { margin-top: .6rem; padding: .6rem .75rem; border-radius: var(--radius-sm); border: 1px solid var(--border-2); background: var(--surface-2); }
+.action-card .action-title { margin: 0 0 .25rem; font-weight: 560; }
+.action-card .row { display: flex; gap: .5rem; margin-top: .4rem; }
+.action-card form { margin: 0; }
+.action-pending { border-color: var(--warn-line); background: var(--warn-soft); }
+.action-approved { border-color: var(--ok-line); background: var(--ok-soft); }
+.action-failed { border-color: var(--bad-line); background: var(--bad-soft); }

@@ -109,6 +109,8 @@ func (s *Server) Routes() http.Handler {
 			r.Get("/progress", s.progressPage)
 			r.Get("/mentor", s.mentorPage)
 			r.Post("/mentor/clear", s.clearMentor)
+			r.Post("/mentor/actions/{actionID}/approve", s.decideAction(true))
+			r.Post("/mentor/actions/{actionID}/reject", s.decideAction(false))
 			r.Get("/settings", s.settingsPage)
 			r.Post("/settings/simulate", s.setFailureMode)
 			r.Post("/settings/demo-reset", s.resetDemo)

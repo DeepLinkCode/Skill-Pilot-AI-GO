@@ -38,6 +38,8 @@ type ToolExecution struct {
 	Error      string          `json:"error,omitempty"`
 	Result     json.RawMessage `json:"result,omitempty"`
 	DurationMs int64           `json:"duration_ms"`
+	// Pending means the call was turned into a proposal and has not run.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // Reply is the outcome of one mentor turn.
@@ -51,7 +53,9 @@ type Reply struct {
 	// Notice explains a fallback or degraded response to the user.
 	Notice string
 	// Trace is the timeline of the turn: LLM calls, provider attempts, tools and fallback.
-	Trace     []llm.Span
+	Trace []llm.Span
+	// Actions are proposed changes waiting for the user's approval.
+	Actions   []Action
 	CreatedAt time.Time
 }
 
@@ -64,6 +68,7 @@ type Message struct {
 	Tools     []ToolExecution
 	Notice    string
 	Trace     []llm.Span
+	Actions   []Action
 	CreatedAt time.Time
 }
 
@@ -110,6 +115,7 @@ Use tools to read or change state:
 - get_progress: roadmap status and the next step (call with include_steps=true to see step_id values).
 - generate_learning_path / replan_learning_path: create or rebuild the roadmap.
 - update_progress: change a step status. You may only mark a step completed after evaluate_assignment returned passed=true.
+Replanning, and moving a step back, blocking or skipping it, need the user's approval: such calls return status "awaiting_user_approval" and nothing changes until they click Approve. Say so plainly; never claim the change happened.
 - evaluate_assignment: review a submission the learner pasted, against the step rubric. Pass the submission verbatim.
 When asked for a coding challenge, base it on the next step's assignment and skill; make it concrete, with acceptance criteria.
 Be concise (under 250 words), practical and specific. Use short paragraphs or bullet lists. Do not claim you ran code.`
@@ -140,7 +146,7 @@ func (m *Mentor) Respond(ctx context.Context, userID int64, text string) (Reply,
 		m.log.Warn("mentor: llm path failed, using fallback", "user", userID, "kind", llm.KindOf(llmErr), "err", llmErr)
 		executed := reply.Tools
 		fbStart := time.Now()
-		reply = m.fallback(ctx, userID, text, executed)
+		reply = m.fallback(ctx, userID, text, reply)
 		trace.Add("fallback", "deterministic fallback", fbStart, nil, fallbackDetail(executed, text))
 		reply.Notice = llm.UserMessage(llmErr) + " " + fallbackNotice(executed)
 		reply.Provider = provider.Name()
@@ -161,7 +167,10 @@ func (m *Mentor) Respond(ctx context.Context, userID int64, text string) (Reply,
 		_, err := tx.Exec(ctx, `INSERT INTO agent_runs (user_id, message_id, mode, provider, model, tool_calls, error, latency_ms, trace)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, userID, reply.MessageID, string(reply.Mode), reply.Provider, reply.Model,
 			toolsJSON, cmpOr(reply.Notice, errText), time.Since(start).Milliseconds(), traceJSON)
-		return err
+		if err != nil {
+			return err
+		}
+		return m.saveActions(ctx, tx, userID, reply.MessageID, reply.Actions)
 	})
 	return reply, err
 }
@@ -236,8 +245,7 @@ func (m *Mentor) runLLM(ctx context.Context, userID int64, p llm.Provider, histo
 				reply.Tools = append(reply.Tools, ToolExecution{Name: tc.Name, Arguments: safeJSON(tc.Arguments), Error: "skipped: tool call limit reached"})
 			} else {
 				calls++
-				exec := m.execute(ctx, userID, tc.Name, tc.Arguments)
-				reply.Tools = append(reply.Tools, exec)
+				exec := m.call(ctx, userID, tc.Name, tc.Arguments, &reply)
 				if exec.OK {
 					result = string(exec.Result)
 				} else {
@@ -315,7 +323,7 @@ func (m *Mentor) History(ctx context.Context, userID int64, n int) ([]Message, e
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Message, error) {
+	msgs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Message, error) {
 		var msg Message
 		var mode string
 		var tools, trace []byte
@@ -325,6 +333,23 @@ func (m *Mentor) History(ctx context.Context, userID int64, n int) ([]Message, e
 		_ = json.Unmarshal(trace, &msg.Trace)
 		return msg, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, msg := range msgs {
+		if msg.Role == "assistant" {
+			ids = append(ids, msg.ID)
+		}
+	}
+	acts, err := m.actionsFor(ctx, userID, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range msgs {
+		msgs[i].Actions = acts[msgs[i].ID]
+	}
+	return msgs, nil
 }
 
 // RunStats summarises recent agent runs for the settings page.

@@ -273,7 +273,7 @@ func Tools(d Domain) *Registry {
 				out.Stale, _ = d.Roadmaps.Stale(ctx, uid, p)
 				return out, nil
 			}),
-		newTool("update_progress",
+		confirmWhen(newTool("update_progress",
 			"Change a step's status. Marking a step completed requires a passing assignment evaluation for that step; otherwise ask the user to submit their work or complete it themselves in the UI.",
 			schemaUpdate, true,
 			func(ctx context.Context, uid int64, in UpdateProgressIn) (UpdateProgressOut, error) {
@@ -299,14 +299,33 @@ func Tools(d Domain) *Registry {
 					}
 				}
 				return out, nil
-			}),
+			}), func(ctx context.Context, uid int64, in UpdateProgressIn) (Proposal, error) {
+			// Starting or completing (which needs a passed evaluation) runs at once; moving a
+			// step back, blocking or skipping it discards visible progress, so the user decides.
+			to := roadmap.Status(in.Status)
+			if to == roadmap.InProgress || to == roadmap.Completed {
+				return Proposal{}, nil
+			}
+			p, err := d.Roadmaps.Active(ctx, uid)
+			if err != nil {
+				return Proposal{}, err
+			}
+			st, ok := p.Step(in.StepID)
+			if !ok {
+				return Proposal{}, apperr.ErrNotFound
+			}
+			if st.Status == to {
+				return Proposal{}, nil
+			}
+			return Proposal{Needed: true, Summary: fmt.Sprintf("Change %q from %s to %s", st.Title, statusLabel(st.Status), statusLabel(to))}, nil
+		}),
 		newTool("evaluate_assignment",
 			"Evaluate the learner's submission for a step against its rubric. Returns score, pass/fail, strengths, issues and recommendations. Does not execute code.",
 			schemaEval, true,
 			func(ctx context.Context, uid int64, in EvaluateIn) (assignments.Evaluation, error) {
 				return d.Assignments.Submit(ctx, uid, in.StepID, in.Submission)
 			}),
-		newTool("replan_learning_path",
+		confirmWhen(newTool("replan_learning_path",
 			"Rebuild the roadmap for the current goal and skills, carrying completed work forward. Returns what was kept, added, dropped and preserved.",
 			schemaReplan, true,
 			func(ctx context.Context, uid int64, in ReplanIn) (PathOut, error) {
@@ -317,9 +336,20 @@ func Tools(d Domain) *Registry {
 				out := pathOut(p, false)
 				out.Changes = changesOut(p.Summary)
 				return out, nil
-			}),
+			}), func(ctx context.Context, uid int64, in ReplanIn) (Proposal, error) {
+			p, err := d.Roadmaps.Active(ctx, uid)
+			if errors.Is(err, apperr.ErrNotFound) {
+				return Proposal{Needed: true, Summary: "Create a roadmap (" + in.Reason + ")"}, nil
+			}
+			if err != nil {
+				return Proposal{}, err
+			}
+			return Proposal{Needed: true, Summary: fmt.Sprintf("Replan: replace roadmap v%d with a new version (%s)", p.Version, in.Reason)}, nil
+		}),
 	)
 }
+
+func statusLabel(s roadmap.Status) string { return strings.ReplaceAll(string(s), "_", " ") }
 
 func cmpOr(a, b string) string {
 	if a != "" {

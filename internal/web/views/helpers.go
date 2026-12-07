@@ -434,3 +434,17 @@ func noticeRole(level string) string {
 	}
 	return "status"
 }
+
+func proposalLabel(status string) string {
+	switch status {
+	case "pending":
+		return "Needs your approval"
+	case "approved":
+		return "Approved"
+	case "rejected":
+		return "Rejected"
+	case "failed":
+		return "Failed"
+	}
+	return "Expired"
+}

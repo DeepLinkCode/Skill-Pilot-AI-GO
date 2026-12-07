@@ -46,9 +46,39 @@ func (s *Server) sendMentor(w http.ResponseWriter, r *http.Request) {
 	}
 	user := agent.Message{Role: "user", Content: text, CreatedAt: reply.CreatedAt}
 	bot := agent.Message{ID: reply.MessageID, Role: "assistant", Content: reply.Content, Mode: reply.Mode,
-		Tools: reply.Tools, Notice: reply.Notice, Trace: reply.Trace, CreatedAt: reply.CreatedAt}
+		Tools: reply.Tools, Notice: reply.Notice, Trace: reply.Trace, Actions: reply.Actions, CreatedAt: reply.CreatedAt}
 	w.Header().Set("HX-Trigger", `{"chatSent":true}`)
 	s.render(w, r, http.StatusOK, views.ChatExchange(user, bot))
+}
+
+// decideAction approves or rejects a change the mentor proposed. Approval runs the tool through
+// the same registry and domain rules; the action row is single-use and owner-scoped.
+func (s *Server) decideAction(approve bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathInt64(r, "actionID")
+		if err != nil {
+			s.fail(w, r, apperr.ErrNotFound)
+			return
+		}
+		a, err := s.Mentor.Decide(r.Context(), uid(r), id, approve)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		msg := "Change rejected; nothing was modified"
+		switch a.Status {
+		case agent.ActionApproved:
+			msg = "Approved: " + a.Summary
+		case agent.ActionFailed:
+			msg = "Could not apply the change: " + a.Error
+		}
+		if !isHTMX(r) {
+			back(w, r, "/mentor", msg)
+			return
+		}
+		toast(w, msg)
+		s.render(w, r, http.StatusOK, views.ActionCard(a))
+	}
 }
 
 func (s *Server) clearMentor(w http.ResponseWriter, r *http.Request) {
@@ -131,7 +161,7 @@ func (s *Server) apiMentor(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mode": reply.Mode, "provider": reply.Provider, "model": reply.Model,
-		"content": reply.Content, "notice": reply.Notice, "tool_calls": reply.Tools, "trace": reply.Trace,
+		"content": reply.Content, "notice": reply.Notice, "tool_calls": reply.Tools, "trace": reply.Trace, "pending_actions": reply.Actions,
 	})
 }
 

@@ -314,3 +314,67 @@ func TestMentorRecordsTraceTimeline(t *testing.T) {
 		t.Fatalf("trace must persist with the run: %v %+v", err, msgs)
 	}
 }
+
+func TestReplanAndSkipNeedApproval(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	step := e.path.Steps[0]
+	p := &llm.Scripted{Steps: []llm.Step{
+		{Response: llm.Response{ToolCalls: []llm.ToolCall{
+			call("1", "replan_learning_path", `{"reason": "goal changed"}`),
+			call("2", "update_progress", fmt.Sprintf(`{"step_id": %d, "status": "skipped"}`, step.ID)),
+			call("3", "update_progress", fmt.Sprintf(`{"step_id": %d, "status": "skipped"}`, e.path.Steps[1].ID+1_000_000)),
+		}}, Check: nil},
+		{Response: llm.Response{Content: "I've proposed both changes."}, Check: func(r llm.Request) error {
+			if !strings.Contains(r.Messages[len(r.Messages)-3].Content, "awaiting_user_approval") {
+				return errors.New("model must be told the change awaits approval")
+			}
+			return nil
+		}},
+	}}
+	reply, err := e.mentor(p, 4).Respond(ctx, e.userID, "replan and skip the first step")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reply.Actions) != 2 || reply.Actions[0].ID == 0 || !reply.Tools[0].Pending || reply.Tools[2].OK {
+		t.Fatalf("want 2 stored proposals and the unknown step rejected at once: %+v %+v", reply.Actions, reply.Tools)
+	}
+	if path, _ := e.roadmaps.Active(ctx, e.userID); path.Version != e.path.Version {
+		t.Fatalf("nothing may change before approval (version %d)", path.Version)
+	}
+
+	mentor := e.mentor(p, 4)
+	if _, err := mentor.Decide(ctx, e.other, reply.Actions[0].ID, true); !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("another user must not decide: %v", err)
+	}
+	a, err := mentor.Decide(ctx, e.userID, reply.Actions[0].ID, true)
+	if err != nil || a.Status != agent.ActionApproved {
+		t.Fatalf("approve: %+v %v", a, err)
+	}
+	if path, _ := e.roadmaps.Active(ctx, e.userID); path.Version != e.path.Version+1 {
+		t.Fatalf("approval must run the replan (version %d)", path.Version)
+	}
+	if _, err := mentor.Decide(ctx, e.userID, reply.Actions[0].ID, true); !errors.Is(err, apperr.ErrConflict) {
+		t.Fatalf("an action is single-use: %v", err)
+	}
+	r, err := mentor.Decide(ctx, e.userID, reply.Actions[1].ID, false)
+	if err != nil || r.Status != agent.ActionRejected {
+		t.Fatalf("reject: %+v %v", r, err)
+	}
+	hist, _ := mentor.History(ctx, e.userID, 2)
+	if len(hist[1].Actions) != 2 || hist[1].Actions[0].Status != agent.ActionApproved || hist[1].Actions[1].Status != agent.ActionRejected {
+		t.Fatalf("history must show decided actions: %+v", hist[1].Actions)
+	}
+}
+
+func TestFallbackReplanIsAProposal(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	reply, err := e.mentor(llm.Disabled{}, 4).Respond(ctx, e.userID, "Please replan my roadmap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply.Mode != agent.ModeFallback || len(reply.Actions) != 1 || !strings.Contains(reply.Content, "approve") {
+		t.Fatalf("fallback replan must wait for approval: %+v", reply)
+	}
+}

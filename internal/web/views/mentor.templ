@@ -96,6 +96,9 @@ templ ChatMessage(m agent.Message) {
 		if m.Role == "assistant" && m.Notice != "" && m.Mode == agent.ModeFallback {
 			<p class="msg-notice">{ m.Notice }</p>
 		}
+		for _, a := range m.Actions {
+			@ActionCard(a)
+		}
 		if len(m.Trace) > 0 {
 			@TraceTimeline(m.Trace)
 		}
@@ -158,4 +161,28 @@ templ TraceTimeline(spans []llm.Span) {
 		</svg>
 		<p class="small muted">Hover a bar for details. Red bars failed; only error kinds are recorded, never prompts or keys.</p>
 	</details>
+}
+
+// ActionCard shows a change the mentor proposed, with Approve / Reject while it is pending.
+templ ActionCard(a agent.Action) {
+	<div class={ "action-card", "action-" + a.Status } id={ "action-" + i64(a.ID) }>
+		<p class="action-title"><span class="tag">{ proposalLabel(a.Status) }</span> { a.Summary }</p>
+		if a.Status == agent.ActionPending {
+			<p class="small muted">The mentor proposed this change. Nothing happens until you approve it.</p>
+			<div class="row">
+				<form method="post" action={ templ.SafeURL("/mentor/actions/" + i64(a.ID) + "/approve") }
+					hx-post={ "/mentor/actions/" + i64(a.ID) + "/approve" } hx-target={ "#action-" + i64(a.ID) } hx-swap="outerHTML">
+					<button class="btn primary small" type="submit">Approve</button>
+				</form>
+				<form method="post" action={ templ.SafeURL("/mentor/actions/" + i64(a.ID) + "/reject") }
+					hx-post={ "/mentor/actions/" + i64(a.ID) + "/reject" } hx-target={ "#action-" + i64(a.ID) } hx-swap="outerHTML">
+					<button class="btn ghost small" type="submit">Reject</button>
+				</form>
+			</div>
+		} else if a.Error != "" {
+			<p class="small bad">{ a.Error }</p>
+		} else if a.Status == agent.ActionApproved {
+			<p class="small muted">Applied through the same validated tool as any other change. <a class="link" href="/roadmap">Open roadmap →</a></p>
+		}
+	</div>
 }
