@@ -144,6 +144,7 @@ func (m *Mentor) Respond(ctx context.Context, userID int64, text string) (Reply,
 	reply, llmErr := m.runLLM(ctx, userID, provider, history, text)
 	if llmErr != nil {
 		m.log.Warn("mentor: llm path failed, using fallback", "user", userID, "kind", llm.KindOf(llmErr), "err", llmErr)
+		llm.Progress(ctx, llm.UserMessage(llmErr)+" Answering with SkillPilot's deterministic fallback…")
 		executed := reply.Tools
 		fbStart := time.Now()
 		reply = m.fallback(ctx, userID, text, reply)
@@ -199,6 +200,7 @@ func (m *Mentor) runLLM(ctx context.Context, userID int64, p llm.Provider, histo
 	ctx, cancel := context.WithTimeout(ctx, m.cfg.Budget)
 	defer cancel()
 
+	llm.Progress(ctx, "Reading your profile, goal and roadmap…")
 	snapshot, err := m.context.Build(ctx, userID)
 	if err != nil {
 		return reply, err
@@ -219,7 +221,13 @@ func (m *Mentor) runLLM(ctx context.Context, userID int64, p llm.Provider, histo
 		if calls >= m.cfg.MaxToolCalls {
 			tools = nil // budget exhausted: force a final answer
 		}
-		done := llm.TraceFrom(ctx).Begin("llm", strings.TrimPrefix(p.Name(), "openai-compatible/"), time.Now())
+		model := strings.TrimPrefix(p.Name(), "openai-compatible/")
+		if len(msgs) > 2+len(history) {
+			llm.Progress(ctx, "Sending tool results back to "+model+"…")
+		} else {
+			llm.Progress(ctx, "Asking "+model+"…")
+		}
+		done := llm.TraceFrom(ctx).Begin("llm", model, time.Now())
 		resp, err := p.Generate(ctx, llm.Request{Messages: msgs, Tools: tools, Temperature: 0.3, MaxTokens: 900})
 		done(err, llmDetail(resp, err, tools == nil))
 		if err != nil {

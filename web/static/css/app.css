@@ -560,3 +560,11 @@ label.check input { width: auto; }
 .shared-step p { margin: .2rem 0 0; }
 .shared-step.completed { border-color: var(--ok-line); }
 .shared-step.in_progress { border-color: var(--accent-line); }
+
+/* Live agent progress inside the thinking bubble */
+.thinking-log { list-style: none; margin: .35rem 0 .25rem; padding: 0; display: grid; gap: .15rem; font-size: var(--fs-xs); color: var(--muted); }
+.thinking-log:empty { display: none; }
+.thinking-log li { padding-left: 1.1rem; position: relative; animation: rise .2s ease-out; }
+.thinking-log li::before { content: "✓"; position: absolute; left: 0; color: var(--ok); }
+.thinking-log li.current { color: var(--text-2); }
+.thinking-log li.current::before { content: "›"; color: var(--accent); }

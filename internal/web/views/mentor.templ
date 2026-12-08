@@ -126,8 +126,8 @@ templ ChatExchange(user, reply agent.Message) {
 	@ChatMessage(reply)
 }
 
-// ThinkingBubble is shown (via the htmx-indicator class) while a mentor request is in flight.
-// app.js cycles the step label; the dots animate in CSS and respect reduced motion.
+// ThinkingBubble is shown while a mentor request is in flight. With streaming, app.js fills
+// the label and log with the agent's real progress events; otherwise it cycles generic steps.
 templ ThinkingBubble() {
 	<div id="thinking" class="thinking htmx-indicator" role="status" aria-live="polite">
 		<div class="msg assistant thinking-msg">
@@ -139,6 +139,7 @@ templ ThinkingBubble() {
 				<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
 				<span class="thinking-step" data-steps="Reading your profile and roadmap…|Deciding which tools to call…|Running validated SkillPilot tools…|Writing your answer…">Thinking…</span>
 			</div>
+			<ol class="thinking-log" aria-label="Agent progress"></ol>
 			<div class="thinking-bar" aria-hidden="true"><span></span></div>
 		</div>
 	</div>

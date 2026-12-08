@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"skillpilot/internal/apperr"
+	"skillpilot/internal/llm"
 )
 
 // ActionTTL is how long a proposed change stays approvable.
@@ -56,11 +57,13 @@ func (m *Mentor) call(ctx context.Context, userID int64, name string, args json.
 		return exec
 	}
 	if prop.Needed {
+		llm.Progress(ctx, "Preparing "+name+" for your approval…")
 		reply.Actions = append(reply.Actions, Action{Tool: name, Arguments: safeJSON(args), Summary: prop.Summary, Status: ActionPending})
 		exec := ToolExecution{Name: name, Arguments: safeJSON(args), OK: true, Pending: true, Result: pendingResult(prop.Summary)}
 		reply.Tools = append(reply.Tools, exec)
 		return exec
 	}
+	llm.Progress(ctx, "Running tool "+name+"…")
 	exec := m.execute(ctx, userID, name, args)
 	reply.Tools = append(reply.Tools, exec)
 	return exec

@@ -150,6 +150,7 @@ func (o *OpenAI) Generate(ctx context.Context, req Request) (Response, error) {
 		if !errors.As(err, &e) || !e.Transient() || ctx.Err() != nil || i == len(models)-1 {
 			return Response{}, err
 		}
+		Progress(ctx, fmt.Sprintf("%s is %s; trying fallback model %s…", model, e.Kind, models[i+1]))
 	}
 	return Response{}, err
 }
@@ -165,6 +166,7 @@ func (o *OpenAI) generate(ctx context.Context, model string, req Request, retrie
 	for attempt := 0; attempt <= retries; attempt++ {
 		if attempt > 0 {
 			delay := o.backoff(attempt, lastErr)
+			Progress(ctx, fmt.Sprintf("%s returned %s; retrying in %.1fs…", model, KindOf(lastErr), delay.Seconds()))
 			select {
 			case <-ctx.Done():
 				return Response{}, &Error{Kind: KindTimeout, Message: "cancelled while waiting to retry", Err: ctx.Err()}

@@ -78,6 +78,94 @@
       e.detail.target.querySelectorAll(".msg:not(.arrive)").forEach(function (m) { m.classList.add("arrive"); });
     }
   });
+  // Streaming: when fetch streams are available, chat forms post to /mentor/stream and the
+  // thinking bubble shows the agent's real progress (model calls, retries, model switches,
+  // tools, fallback) as Server-Sent Events. Without them the form falls back to HTMX/HTML.
+  var canStream = !!(window.fetch && window.ReadableStream && window.TextDecoder);
+  function progress(msg) {
+    clearInterval(stepTimer);
+    var step = document.querySelector("#thinking .thinking-step");
+    if (step) step.textContent = msg;
+    var list = document.querySelector("#thinking .thinking-log");
+    if (!list) return;
+    var prev = list.querySelector("li.current");
+    if (prev) prev.classList.remove("current");
+    var li = document.createElement("li");
+    li.className = "current";
+    li.textContent = msg;
+    list.appendChild(li);
+    while (list.children.length > 6) list.removeChild(list.firstChild);
+  }
+  function setBusy(on) {
+    var t = document.getElementById("thinking");
+    if (t) t.classList.toggle("htmx-request", on);
+    if (!on) { var l = document.querySelector("#thinking .thinking-log"); if (l) l.textContent = ""; }
+    document.querySelectorAll("#chat-form button, #chat-form textarea, .suggestions .chip").forEach(function (el) { el.disabled = on; });
+  }
+  function handleEvent(name, data) {
+    if (name === "progress") { progress(data); return; }
+    stopThinking();
+    setBusy(false);
+    if (name === "error") { showToast(data, "error"); return; }
+    var log = document.getElementById("chat-log");
+    if (!log) return;
+    var tmp = document.createElement("div");
+    tmp.innerHTML = data; // server-rendered, escaped Templ output
+    var added = [];
+    while (tmp.firstElementChild) { added.push(tmp.firstElementChild); log.appendChild(tmp.firstElementChild); }
+    added.forEach(function (el) {
+      el.classList.add("arrive");
+      if (window.htmx) window.htmx.process(el); // enables Approve / Reject buttons
+    });
+    document.dispatchEvent(new CustomEvent("chatSent"));
+  }
+  function stream(form, text) {
+    var body = new URLSearchParams(new FormData(form)); // before setBusy: disabled fields are not submitted
+    startThinking(text);
+    setBusy(true);
+    fetch("/mentor/stream", { method: "POST", body: body, credentials: "same-origin", headers: { "Accept": "text/event-stream" } })
+      .then(function (res) {
+        if (res.redirected) { location.href = res.url; return; }
+        var type = res.headers.get("Content-Type") || "";
+        if (!res.ok || type.indexOf("text/event-stream") !== 0) {
+          throw new Error(res.status === 429 ? "Too many requests. Please wait a moment and try again." : "Request failed (" + res.status + ")");
+        }
+        var reader = res.body.getReader(), dec = new TextDecoder(), buf = "", finished = false;
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) { if (!finished) handleEvent("error", "The connection closed before the reply arrived."); return; }
+            buf += dec.decode(r.value, { stream: true });
+            var i;
+            while ((i = buf.indexOf("\n\n")) >= 0) {
+              var chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+              var ev = "message", data = "";
+              chunk.split("\n").forEach(function (line) {
+                if (line.indexOf("event: ") === 0) ev = line.slice(7);
+                else if (line.indexOf("data: ") === 0) data += line.slice(6);
+              });
+              var val; try { val = JSON.parse(data); } catch (_) { val = data; }
+              if (ev === "done" || ev === "error") finished = true;
+              handleEvent(ev, val);
+            }
+            return pump();
+          });
+        }
+        return pump();
+      })
+      .catch(function (err) { stopThinking(); setBusy(false); showToast(err.message || "Network error. Check your connection and try again.", "error"); });
+  }
+  // Capture phase: runs before htmx's own submit listener, which stopPropagation then skips.
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!canStream || !form.getAttribute || form.getAttribute("data-chat") !== "true") return;
+    var field = form.querySelector("[name=message]");
+    var text = field ? field.value.trim() : "";
+    if (!text) return;
+    e.preventDefault();
+    e.stopPropagation();
+    stream(form, text);
+  }, true);
+
   // Enter sends, Shift+Enter adds a new line.
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;

@@ -1,13 +1,17 @@
 package web
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 
 	"skillpilot/internal/agent"
 	"skillpilot/internal/apperr"
+	"skillpilot/internal/llm"
 	"skillpilot/internal/web/views"
 )
 
@@ -49,6 +53,44 @@ func (s *Server) sendMentor(w http.ResponseWriter, r *http.Request) {
 		Tools: reply.Tools, Notice: reply.Notice, Trace: reply.Trace, Actions: reply.Actions, CreatedAt: reply.CreatedAt}
 	w.Header().Set("HX-Trigger", `{"chatSent":true}`)
 	s.render(w, r, http.StatusOK, views.ChatExchange(user, bot))
+}
+
+// streamMentor runs one mentor turn and streams its real progress as Server-Sent Events:
+// "progress" events carry short status lines (model calls, retries, model switches, tools,
+// fallback); a final "done" event carries the rendered exchange, or "error" a safe message.
+// app.js uses it via fetch (CSP connect-src 'self'); without JS the form posts to /mentor.
+func (s *Server) streamMentor(w http.ResponseWriter, r *http.Request) {
+	rc := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no") // ask nginx not to buffer the stream
+	w.WriteHeader(http.StatusOK)
+	var mu sync.Mutex
+	send := func(event string, data any) {
+		b, _ := json.Marshal(data)
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
+		_ = rc.Flush()
+	}
+
+	text := r.PostFormValue("message")
+	ctx := llm.WithProgress(r.Context(), func(msg string) { send("progress", msg) })
+	reply, err := s.Mentor.Respond(ctx, uid(r), text)
+	if err != nil {
+		_, msg := s.statusFor(r, err)
+		send("error", msg)
+		return
+	}
+	user := agent.Message{Role: "user", Content: text, CreatedAt: reply.CreatedAt}
+	bot := agent.Message{ID: reply.MessageID, Role: "assistant", Content: reply.Content, Mode: reply.Mode,
+		Tools: reply.Tools, Notice: reply.Notice, Trace: reply.Trace, Actions: reply.Actions, CreatedAt: reply.CreatedAt}
+	var buf bytes.Buffer
+	if err := views.ChatExchange(user, bot).Render(r.Context(), &buf); err != nil {
+		send("error", "Could not render the reply.")
+		return
+	}
+	send("done", buf.String())
 }
 
 // decideAction approves or rejects a change the mentor proposed. Approval runs the tool through

@@ -133,6 +133,7 @@ func (s *Server) Routes() http.Handler {
 			r.Use(timeoutCtx(s.Config.LLM.Timeout*4 + 10*time.Second))
 			r.Use(s.limit(s.llmLimit))
 			r.Post("/mentor", s.sendMentor)
+			r.Post("/mentor/stream", s.streamMentor)
 			r.Post("/api/v1/mentor", s.apiMentor)
 			r.Post("/steps/{stepID}/submit", s.submitAssignment)
 		})

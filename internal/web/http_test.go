@@ -450,3 +450,39 @@ func TestExportAndShareLinks(t *testing.T) {
 		t.Fatalf("revoked link must stop working: %d", res.StatusCode)
 	}
 }
+
+func TestMentorStreamSendsProgressThenReply(t *testing.T) {
+	p := &llm.Scripted{Steps: []llm.Step{
+		{Response: llm.Response{ToolCalls: []llm.ToolCall{{ID: "1", Name: "analyze_skill_gaps", Arguments: json.RawMessage(`{}`)}}}},
+		{Err: &llm.Error{Kind: llm.KindRateLimited, Status: 429, Message: "slow down"}},
+	}}
+	srv, _ := newServer(t, p)
+	c := newClient(t, srv)
+	c.do(http.MethodPost, "/demo", url.Values{}, false)
+	res, body := c.do(http.MethodPost, "/mentor/stream", url.Values{"message": {"What am I missing?"}}, false)
+	if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("status %d, type %q", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	order := []string{
+		"event: progress\ndata: \"Reading your profile",
+		"event: progress\ndata: \"Running tool analyze_skill_gaps",
+		"event: progress\ndata: \"The AI provider is rate-limiting requests. Answering with SkillPilot's deterministic fallback",
+		"event: done\ndata: ",
+	}
+	at := 0
+	for _, want := range order {
+		i := strings.Index(body[at:], want)
+		if i < 0 {
+			t.Fatalf("missing or out of order %q in:\n%s", want, body)
+		}
+		at += i + len(want)
+	}
+	if !strings.Contains(body[at:], "Fallback") {
+		t.Fatal("final event must carry the rendered, labelled reply")
+	}
+
+	res, body = c.do(http.MethodPost, "/mentor/stream", url.Values{"message": {""}}, false)
+	if res.StatusCode != 200 || !strings.Contains(body, "event: error") {
+		t.Fatalf("validation errors arrive as an error event: %d %s", res.StatusCode, body)
+	}
+}
