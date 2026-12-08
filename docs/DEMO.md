@@ -19,7 +19,7 @@ A timed run-through that shows all five capabilities, then how the agent behaves
 | **1:40–2:05** | Paste a solution in a ``` block (e.g. the word-frequency program), then submit. Ask "Mark it complete". | "It evaluates against the rubric, and the app, not the model, decides pass at 70. It can only complete a step after a passing evaluation." |
 | **2:05–2:25** | Ask "My priorities changed, replan my roadmap". Show the **Needs your approval** card → *Approve* → *Open roadmap* → v2 with kept / added / dropped. | "Destructive changes are proposals; I approve them. Replanning creates a new version and carries finished work forward." |
 | **2:25–2:50** | *Settings → Failure lab → Fails mid-loop* → *Apply*. Ask the mentor "What am I missing?" again. Show the **Fallback** label, the notice, and the red span in the timeline. | "When the LLM fails, here mid-conversation after a tool already ran, it says so, keeps what ran, never re-runs it, and answers deterministically. Six failure modes, all scripted in an eval suite." |
-| **2:50–3:00** | GitHub: green CI badge and run summary with the agent scorecard, then `docs/AGENT_EVAL.md`. | "Race-tested Go, staticcheck clean, and 18 adversarial agent scenarios that run with no API key." |
+| **2:50–3:00** | GitHub: green CI badge and run summary with the agent scorecard, then `docs/AGENT_EVAL.md`. | "Race-tested Go, staticcheck clean, and 19 adversarial agent scenarios that run with no API key." |
 
 **If something goes wrong live:** the app keeps working with no LLM at all. Switch the Failure lab to *Provider down* and every flow above still runs, clearly labelled as fallback.
 
