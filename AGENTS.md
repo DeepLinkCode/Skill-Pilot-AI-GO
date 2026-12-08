@@ -26,6 +26,10 @@ See README "Architecture". Rules:
 - Never log or return tokens, codes, secrets or cookie values. Auth failures show fixed messages from `loginMessages`.
 - Multi-row writes use `pgx.BeginFunc`. SQL is parameterised; never build SQL from input.
 - New tools: `newTool[In, Out]` in `internal/agent/domain_tools.go`, with a strict JSON schema, a `Validate()` on the input, and tests.
+  Tools that discard visible progress are wrapped in `confirmWhen`, so the user approves them (`agent_actions`).
+- Agent observability: LLM calls, provider attempts and tools record `llm.Trace` spans (names, timings and error kinds only)
+  and report `llm.Progress` lines for streaming. Never put prompts, keys or raw provider output in either.
+- Failure handling is demonstrable: add every new failure mode to `llm.Simulate` (Settings → Failure lab) and to `internal/agenteval`.
 
 ## Conventions
 
@@ -41,10 +45,14 @@ See README "Architecture". Rules:
 docker compose up -d db
 REQUIRE_DB=1 go test ./...
 go vet ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+go run ./cmd/agenteval            # scripted adversarial scorecard; no API key needed
 ```
 
+CI (`.github/workflows/ci.yml`) also runs `go test -race` and a `templ generate` drift check.
+
 Add tests for every behaviour change: unit tests for pure logic, `internal/testdb` for stores, `httptest` for handlers,
-and `llm.Scripted` for agent flows. Do not claim tests passed unless they ran.
+and `llm.Scripted` for agent flows. A new agent guard also gets an `internal/agenteval` scenario. Do not claim tests passed unless they ran.
 
 ## Worklog and git (hackathon rules)
 
@@ -53,6 +61,8 @@ and `llm.Scripted` for agent flows. Do not claim tests passed unless they ran.
 - Every implementing commit ends with `Decision: Dn` trailer lines (one per decision).
 - Never squash, rebase, amend published commits or force-push. Stage only relevant files. Never commit `.env` or secrets.
 - Verify links with `scripts/verify-worklog.ps1`.
+- Session logs: export with `scripts/export-agent-log.py <events.jsonl> .env .agent-logs/<name>.md`, then scan the output for
+  paths, emails, IDs and secrets before committing. Reusable task prompts live in `.github/prompts/`.
 
 ## Status
 
