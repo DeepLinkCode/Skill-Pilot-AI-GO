@@ -236,6 +236,12 @@
   });
   window.addEventListener("popstate", syncNav);
 
+  // Avatars: if a picture fails (no Gravatar, expired provider URL), reveal the initials.
+  document.addEventListener("error", function (e) {
+    var t = e.target;
+    if (t && t.tagName === "IMG" && t.hasAttribute("data-avatar")) t.classList.add("failed");
+  }, true);
+
   // Fade server-rendered flash toasts.
   document.addEventListener("DOMContentLoaded", function () {
     scrollChat();

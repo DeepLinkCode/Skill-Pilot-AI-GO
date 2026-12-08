@@ -27,6 +27,8 @@ type Chrome struct {
 	Theme  string
 	Path   string
 	Email  string
+	// Avatar is the profile picture URL, or "" to show initials.
+	Avatar string
 }
 
 // Notice is a message shown on the sign-in page; Level is "info" or "error".
@@ -40,7 +42,6 @@ type LoginData struct {
 	Theme    string
 	Local    bool
 	Next     string
-	AI       AIStatus
 	Notice   Notice
 	Provider string
 }

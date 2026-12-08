@@ -146,7 +146,7 @@ pre code { border: 0; padding: 0; background: none; }
 .who strong { display: block; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who small { display: block; color: var(--muted); font-size: var(--fs-2xs); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-out { margin: 0; }
-.avatar { display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: 50%; background: var(--accent-2-soft); color: var(--accent-2); font-weight: 700; font-size: var(--fs-xs); border: 1px solid var(--accent-2-line); }
+.avatar { position: relative; overflow: hidden; display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: 50%; background: var(--accent-2-soft); color: var(--accent-2); font-weight: 700; font-size: var(--fs-xs); border: 1px solid var(--accent-2-line); }
 .icon-btn { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; font: inherit; }
 .icon-btn:hover { color: var(--bad); border-color: var(--bad-line); }
 .demo-flag { margin: 0; font-size: var(--fs-2xs); color: var(--warn-text); background: var(--warn-soft); border: 1px solid var(--warn-line); border-radius: var(--radius-sm); padding: .3rem .55rem; text-align: center; }
@@ -568,3 +568,7 @@ label.check input { width: auto; }
 .thinking-log li::before { content: "✓"; position: absolute; left: 0; color: var(--ok); }
 .thinking-log li.current { color: var(--text-2); }
 .thinking-log li.current::before { content: "›"; color: var(--accent); }
+
+/* Profile picture over the initials; hidden again if it fails to load. */
+.avatar-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; background: var(--surface); }
+.avatar-img.failed { display: none; }

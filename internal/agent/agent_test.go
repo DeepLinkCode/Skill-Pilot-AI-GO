@@ -378,3 +378,16 @@ func TestFallbackReplanIsAProposal(t *testing.T) {
 		t.Fatalf("fallback replan must wait for approval: %+v", reply)
 	}
 }
+
+func TestStatsCountAnswersWithoutTools(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	m := e.mentor(&llm.Scripted{Steps: []llm.Step{{Response: llm.Response{Content: "Hello!"}}}}, 4)
+	if _, err := m.Respond(ctx, e.userID, "hi"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := m.Stats(ctx, e.userID)
+	if err != nil || st.Total != 1 || st.LLM != 1 || st.ToolCalls != 0 {
+		t.Fatalf("a reply without tools must still be counted: %+v %v", st, err)
+	}
+}

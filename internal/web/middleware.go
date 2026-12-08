@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
+
+	"skillpilot/internal/auth"
 )
 
 // maxBodyBytes caps request bodies; assignment submissions are the largest legitimate payload.
@@ -22,6 +24,9 @@ func limitBody(next http.Handler) http.Handler {
 	})
 }
 
+// avatarSrc lets profile pictures load from the identity providers and Gravatar only.
+var avatarSrc = strings.Join(auth.AvatarHosts, " ")
+
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -30,7 +35,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
-		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; "+
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: "+avatarSrc+"; "+
 			"connect-src 'self'; form-action 'self' https:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})

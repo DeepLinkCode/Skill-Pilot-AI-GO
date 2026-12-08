@@ -154,8 +154,8 @@ func (m *Mentor) Respond(ctx context.Context, userID int64, text string) (Reply,
 	}
 	reply.Trace = trace.Spans()
 
-	toolsJSON, _ := json.Marshal(reply.Tools)
-	traceJSON, _ := json.Marshal(reply.Trace)
+	toolsJSON := jsonArray(reply.Tools)
+	traceJSON := jsonArray(reply.Trace)
 	errText := ""
 	if llmErr != nil {
 		errText = truncate(llmErr.Error(), 500)
@@ -371,7 +371,7 @@ type RunStats struct {
 func (m *Mentor) Stats(ctx context.Context, userID int64) (RunStats, error) {
 	var s RunStats
 	err := m.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE mode = 'llm'), count(*) FILTER (WHERE mode = 'fallback'),
-		COALESCE(sum(jsonb_array_length(tool_calls)), 0), max(created_at),
+		COALESCE(sum(CASE WHEN jsonb_typeof(tool_calls) = 'array' THEN jsonb_array_length(tool_calls) END), 0), max(created_at),
 		COALESCE((SELECT error FROM agent_runs WHERE user_id = $1 AND error <> '' ORDER BY id DESC LIMIT 1), '')
 		FROM agent_runs WHERE user_id = $1`, userID).Scan(&s.Total, &s.LLM, &s.Fallback, &s.ToolCalls, &s.LastAt, &s.LastError)
 	return s, err
@@ -386,6 +386,19 @@ func (m *Mentor) Clear(ctx context.Context, userID int64) error {
 		_, err := tx.Exec(ctx, `DELETE FROM agent_messages WHERE user_id = $1`, userID)
 		return err
 	})
+}
+
+// jsonArray encodes a slice as JSON, writing [] (never null) for an empty one so JSONB array
+// functions keep working on every stored row.
+func jsonArray[T any](xs []T) []byte {
+	if len(xs) == 0 {
+		return []byte("[]")
+	}
+	b, err := json.Marshal(xs)
+	if err != nil {
+		return []byte("[]")
+	}
+	return b
 }
 
 func truncate(s string, n int) string {

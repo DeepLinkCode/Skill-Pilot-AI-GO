@@ -176,6 +176,8 @@ type Identity struct {
 	Email         string
 	EmailVerified bool
 	Name          string
+	// Picture is the provider's profile photo URL (informational; see AvatarURL).
+	Picture string
 }
 
 // Normalize trims and bounds the informational fields and checks the stable key.
@@ -186,6 +188,9 @@ func (i *Identity) Normalize() error {
 	}
 	i.Email = clip(strings.ToLower(strings.TrimSpace(i.Email)), 320)
 	i.Name = clip(strings.TrimSpace(i.Name), 200)
+	if len(i.Picture) > 2048 {
+		i.Picture = ""
+	}
 	return nil
 }
 
@@ -200,9 +205,9 @@ func clip(s string, n int) string {
 // UserFor returns the profile linked to (issuer, subject) and refreshes the informational claims.
 func (s *Store) UserFor(ctx context.Context, id Identity) (int64, error) {
 	var userID int64
-	err := s.pool.QueryRow(ctx, `UPDATE user_identities SET email = $3, email_verified = $4, name = $5, last_login_at = now()
+	err := s.pool.QueryRow(ctx, `UPDATE user_identities SET email = $3, email_verified = $4, name = $5, picture = $6, last_login_at = now()
 		WHERE issuer = $1 AND subject = $2 RETURNING user_id`,
-		id.Issuer, id.Subject, id.Email, id.EmailVerified, id.Name).Scan(&userID)
+		id.Issuer, id.Subject, id.Email, id.EmailVerified, id.Name, id.Picture).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, apperr.ErrNotFound
 	}
@@ -212,9 +217,9 @@ func (s *Store) UserFor(ctx context.Context, id Identity) (int64, error) {
 // Link attaches id to userID. If another request linked the identity first, it returns
 // that profile's ID and linked=false, so the caller can discard the profile it created.
 func (s *Store) Link(ctx context.Context, userID int64, id Identity) (owner int64, linked bool, err error) {
-	err = s.pool.QueryRow(ctx, `INSERT INTO user_identities (user_id, issuer, subject, email, email_verified, name)
-		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (issuer, subject) DO NOTHING RETURNING user_id`,
-		userID, id.Issuer, id.Subject, id.Email, id.EmailVerified, id.Name).Scan(&owner)
+	err = s.pool.QueryRow(ctx, `INSERT INTO user_identities (user_id, issuer, subject, email, email_verified, name, picture)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (issuer, subject) DO NOTHING RETURNING user_id`,
+		userID, id.Issuer, id.Subject, id.Email, id.EmailVerified, id.Name, id.Picture).Scan(&owner)
 	if err == nil {
 		return owner, true, nil
 	}
@@ -244,8 +249,8 @@ func (s *Store) Relink(ctx context.Context, fromUser, toUser int64) error {
 // IdentityOf returns the identity linked to userID.
 func (s *Store) IdentityOf(ctx context.Context, userID int64) (Identity, error) {
 	var id Identity
-	err := s.pool.QueryRow(ctx, `SELECT issuer, subject, email, email_verified, name FROM user_identities WHERE user_id = $1`, userID).
-		Scan(&id.Issuer, &id.Subject, &id.Email, &id.EmailVerified, &id.Name)
+	err := s.pool.QueryRow(ctx, `SELECT issuer, subject, email, email_verified, name, picture FROM user_identities WHERE user_id = $1`, userID).
+		Scan(&id.Issuer, &id.Subject, &id.Email, &id.EmailVerified, &id.Name, &id.Picture)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return id, apperr.ErrNotFound
 	}

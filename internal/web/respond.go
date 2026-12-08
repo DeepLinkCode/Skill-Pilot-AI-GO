@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"skillpilot/internal/apperr"
+	"skillpilot/internal/auth"
 	"skillpilot/internal/config"
 	"skillpilot/internal/llm"
 	"skillpilot/internal/web/views"
@@ -185,6 +186,7 @@ func (s *Server) chrome(r *http.Request, title, active string) (views.Chrome, er
 	if s.Config.Auth.Mode == config.AuthAuth0 {
 		if id, err := s.Auth.IdentityOf(r.Context(), p.ID); err == nil {
 			c.Email = id.Email
+			c.Avatar = auth.AvatarURL(id)
 		}
 	}
 	return c, nil

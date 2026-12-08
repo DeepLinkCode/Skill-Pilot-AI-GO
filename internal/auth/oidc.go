@@ -129,12 +129,13 @@ func (o *OIDC) Exchange(ctx context.Context, f Flow, code string) (Identity, err
 		EmailVerified bool   `json:"email_verified"`
 		Name          string `json:"name"`
 		Nickname      string `json:"nickname"`
+		Picture       string `json:"picture"`
 	}
 	if err := idt.Claims(&claims); err != nil {
 		return Identity{}, fmt.Errorf("%w: claims: %v", ErrInvalidToken, err)
 	}
 	id := Identity{Issuer: idt.Issuer, Subject: idt.Subject, Email: claims.Email, EmailVerified: claims.EmailVerified,
-		Name: strings.TrimSpace(claims.Name)}
+		Name: strings.TrimSpace(claims.Name), Picture: strings.TrimSpace(claims.Picture)}
 	if id.Name == "" || id.Name == claims.Email {
 		id.Name = cmpOr(strings.TrimSpace(claims.Nickname), id.Name)
 	}

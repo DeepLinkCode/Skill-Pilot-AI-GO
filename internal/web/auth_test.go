@@ -79,6 +79,9 @@ func (f *fakeIDP) authorize(authURL, sub, email string, verified bool) (code, st
 		"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(),
 		"email": email, "email_verified": verified, "name": "Dev " + sub,
 	}}
+	if strings.HasPrefix(sub, "github|") {
+		f.codes[code].claims["picture"] = "https://avatars.githubusercontent.com/u/42?v=4"
+	}
 	f.mu.Unlock()
 	return code, q.Get("state"), q.Get("redirect_uri")
 }
@@ -158,6 +161,9 @@ func TestAuth0LoginLogoutAndIsolation(t *testing.T) {
 
 	res, body := alice.get("/login")
 	expect(t, res, body, 200, "Sign in", "Universal Login")
+	if strings.Contains(body, "ai-badge") {
+		t.Fatal("the sign-in page must not reveal the AI model")
+	}
 	if strings.Contains(body, "Open the demo profile") {
 		t.Fatal("anonymous demo sign-in must not be offered when Auth0 is configured")
 	}
@@ -399,5 +405,31 @@ func TestLoginIsRateLimited(t *testing.T) {
 	}
 	if last.StatusCode != http.StatusTooManyRequests || last.Header.Get("Retry-After") == "" {
 		t.Fatalf("expected 429 with Retry-After, got %d", last.StatusCode)
+	}
+}
+
+func TestAvatarFromProviderThenGravatarThenInitials(t *testing.T) {
+	srv, _, idp := newAuthServer(t, nil)
+
+	gh := newClient(t, srv)
+	login(t, gh, idp, "github|42", "octo@example.com", true, "/")
+	res, body := gh.get("/")
+	expect(t, res, body, 200, `src="https://avatars.githubusercontent.com/u/42?v=4"`, `data-avatar`, ">DG")
+	if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self' data: https://*.googleusercontent.com https://avatars.githubusercontent.com https://gravatar.com") {
+		t.Fatalf("CSP must allow exactly the avatar hosts: %s", csp)
+	}
+
+	pw := newClient(t, srv)
+	login(t, pw, idp, "auth0|alex", "alex@deepender.testinator.email", true, "/")
+	_, body = pw.get("/")
+	if !strings.Contains(body, "https://gravatar.com/avatar/8b47e8511a0f03d19530c8946a93b4054928d8dc7756c33fba6556d2c623c6f7?s=80&amp;d=404") {
+		t.Fatal("verified email without a provider photo must use Gravatar")
+	}
+
+	un := newClient(t, srv)
+	login(t, un, idp, "auth0|unverified", "x@example.com", false, "/")
+	_, body = un.get("/")
+	if strings.Contains(body, "data-avatar") {
+		t.Fatal("no photo and no verified email must show initials only")
 	}
 }
