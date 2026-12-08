@@ -7,6 +7,8 @@ It maps a developer's skills onto the official skill graph, works out the gaps t
 builds a learning roadmap ordered by dependencies, tracks progress, and adapts it all through a tool-calling AI mentor.
 It still works when no LLM is available.
 
+**Live app:** <https://skillpilot-ai.d1d.me>
+
 > Challenge brief: [docs/CHALLENGE.md](docs/CHALLENGE.md) · Decision log: [.worklog/README.md](.worklog/README.md) · Agent instructions: [AGENTS.md](AGENTS.md)
 
 ## The five capabilities
@@ -86,9 +88,9 @@ Create a **Regular Web Application** in Auth0 and register every origin that ser
 
 | Auth0 setting | Value (one per origin, comma-separated) |
 |---|---|
-| Allowed Callback URLs | `https://skillpilot.example.com/callback, http://localhost:8080/callback` |
-| Allowed Logout URLs | `https://skillpilot.example.com/, http://localhost:8080/` |
-| Allowed Web Origins | `https://skillpilot.example.com, http://localhost:8080` |
+| Allowed Callback URLs | `https://skillpilot-ai.d1d.me/callback, http://localhost:8080/callback` |
+| Allowed Logout URLs | `https://skillpilot-ai.d1d.me/, http://localhost:8080/` |
+| Allowed Web Origins | `https://skillpilot-ai.d1d.me, http://localhost:8080` |
 
 Flow: `POST /login` → Universal Login (Authorization Code + PKCE S256, `state` and `nonce`) → `GET /callback`. The code is exchanged on the server and the ID token's signature, issuer, audience, expiry and nonce are verified. A server-side session is then created; only an opaque random token reaches the browser (HttpOnly, SameSite=Lax, Secure in production), and only its HMAC is stored. `POST /logout` revokes the session and ends the Auth0 session through `/v2/logout`. Accounts map to profiles by the stable `(iss, sub)` pair. Profiles created before Auth0 (anonymous cookies, old demos) are kept but not linked to anyone.
 
@@ -257,6 +259,7 @@ The timed script, with narration and a pre-submission checklist, is in [docs/DEM
 ## Submission
 
 - Stack: **Go** (Go 1.27, chi, pgx v5, Templ, HTMX 2, PostgreSQL 17, go-oidc + Auth0)
+- Live app: <https://skillpilot-ai.d1d.me>
 - Repository URL / demo video: *to be added by the author*
 - Decision log: [.worklog/README.md](.worklog/README.md)
 - Agent configuration: [AGENTS.md](AGENTS.md), [.github/copilot-instructions.md](.github/copilot-instructions.md), [.github/prompts](.github/prompts/)
