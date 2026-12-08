@@ -10,7 +10,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 | Interface (API, CLI, UI, other) | Server-rendered web UI (Templ + HTMX) plus a small JSON API (`/api/v1/*`); Auth0 sign-in from day 2 |
 | Coding agent(s) and model(s) | GitHub Copilot (VS Code Agent Mode) – Claude |
 | LLM used in the agent feature | Any OpenAI-compatible model via `LLM_*` (live: Gemini 2.5 Flash with fallbacks); a labelled deterministic fallback when none works. |
-| Extensions built, if any | LLM outage simulation switch; versioned roadmap history with change summaries; rubric-based assignment evaluation with heuristic fallback; dependency map; JSON API |
+| Extensions built, if any | Failure lab (6 LLM failure modes); adversarial agent eval suite; approval for destructive agent actions; per-turn trace timeline; live progress streaming (SSE); CV / go.mod / package.json skill import; SVG skill radar; Markdown and iCalendar export; read-only share links; versioned roadmaps with change summaries; rubric evaluation with heuristic fallback; dependency map; JSON API; CI with race detector |
 
 ## Decisions
 
@@ -170,7 +170,12 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **When / area / context:** day 3 · agentic practice, review. Judges review the agent configuration and session logs, but the logs live in the CLI's state folder and contain paths, emails, IDs and secrets.
 - **Options / choice / why / agent:** (a) submit no logs (then the practice isn't reviewed); (b) hand-copy excerpts (selective, not credible); (c) **chosen**: `scripts/export-agent-log.py` turns `events.jsonl` into Markdown with the pasted master prompts, every agent reply, shortened tool calls and the agent's compaction summaries. It replaces paths, emails, IDs, IPs, `.env` secret values, tokens and user/host names with placeholders, and drops tool results and images. `AGENTS.md` gained the new rules, `.github/copilot-instructions.md` points to it, and `.github/prompts/` holds three reusable prompts (add a mentor tool, the failure drill, log a decision). The agent scanned the export for every `.env` secret value and PII pattern (none found) before it was committed. Commits: `Decision: D28`.
 
+### D29. A timed demo script, a pre-demo smoke check and a submission checklist
+
+- **When / area / context:** day 3 · demo, submission. Judges score a video of at most 3 minutes, so each capability gets about 25 seconds, and a live failure mid-recording would hide the work.
+- **Options / choice / why / agent:** (a) improvise the recording; (b) a seeded "demo mode" with canned answers (looks like AI but isn't, which the rules forbid); (c) **chosen**: `docs/DEMO.md` has a timed script (what to click, a one-line narration, and the LLM-failure moment at 2:25) plus a pre-submission checklist. `scripts/predemo.ps1` checks health, security headers, share-link 404s, that `.env` is untracked and leak-free, worklog links, a clean tree, and the tests and scorecard. Demo reset already gives a repeatable state. The agent wrote the script around features a judge can verify on screen, and put the fallback first in "if something goes wrong". Commits: `Decision: D29`.
+
 ## Anything else
 
-- **Verified:** `REQUIRE_DB=1 go test ./...` and `go vet ./...` (all pass), Docker build and run, browser walk-throughs, the Auth0 flow against a fake OIDC provider (day 2), every page in Light/Dark/System on desktop and mobile, and live Gemini replies with tool calls (day 3). `go test -race ./...` in a Linux container and `staticcheck` (day 3, now also in CI). **Not verified:** a CI run on GitHub's runners before submission.
-- **Shortcuts / next:** curated prerequisites and templates; evaluations never run code; fallback intents are fixed. Next: sandboxed Go runs, streaming, a shared rate limiter. Agent session logs stay in VS Code; a scrubbed export will go under `.agent-logs/`.
+- **Verified:** `REQUIRE_DB=1 go test ./...`, `go vet`, `staticcheck` and `go test -race ./...` (Linux container); the agent scorecard (17/17); the Docker build behind the public HTTPS proxy; the Auth0 flow against a fake OIDC provider; every page in Light, Dark and System at 390–1440 px; live Gemini replies with tools, approvals and streamed progress. **Not verified:** a CI run on GitHub's runners (the repository isn't pushed yet).
+- **Shortcuts / next:** curated prerequisites, templates and import aliases; evaluations never run code; fallback intents are fixed; the rate limiter is per instance. Next: sandboxed Go runs for submissions, and a shared limiter.

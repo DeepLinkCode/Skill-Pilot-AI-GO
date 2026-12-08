@@ -13,11 +13,22 @@ It still works when no LLM is available.
 
 | Capability | Where | How |
 |---|---|---|
-| **Skill profile** | *My Skills* | Profile, years of experience, learning preferences, skills with level 1–5 and years. Shows whether a level is self-reported or accepted from a milestone. |
-| **Gap analysis** | *Skill Intelligence* | Pure Go `gaps.Analyze` over the skill graph: met / below target / missing, plus **implied prerequisite** gaps. Adding, removing or retargeting a requirement recalculates immediately. Includes a dependency map by stage. |
-| **Learning path** | *Learning Roadmap* | Topological ordering on curated prerequisites. Each step has objectives, estimated hours, a rubric assignment and completion criteria. Steps can be reordered (prerequisite order is enforced). |
+| **Skill profile** | *My Skills* | Profile, years of experience, learning preferences, skills with level 1–5 and years. Shows whether a level is self-reported or accepted from a milestone. **Import** from a CV, go.mod or package.json: deterministic matching with evidence, confirmed before saving. |
+| **Gap analysis** | *Skill Intelligence* | Pure Go `gaps.Analyze` over the skill graph: met / below target / missing, plus **implied prerequisite** gaps. Adding, removing or retargeting a requirement recalculates immediately. Includes an SVG **skill radar** and a dependency map by stage. |
+| **Learning path** | *Learning Roadmap* | Topological ordering on curated prerequisites. Each step has objectives, estimated hours, a rubric assignment and completion criteria. Steps can be reordered (prerequisite order is enforced). Export to **Markdown** or **iCalendar** (paced by weekly hours), or share a revocable **read-only link**. |
 | **Progress check** | *Roadmap*, *Progress*, *Overview* | State machine (not started / in progress / completed / blocked / skipped) with prerequisite gating, a "next step" recommendation and an event log. Changing the goal creates a **new roadmap version**: completed work is carried over, and the app shows what was kept, added, dropped and preserved. |
-| **Agent feature** | *AI Mentor* | One bounded tool-calling agent with 6 typed Go tools. It writes coding challenges, evaluates pasted code against rubrics, updates progress and replans. Every tool call is shown. On LLM failure you get a clearly labelled deterministic fallback. |
+| **Agent feature** | *AI Mentor* | One bounded tool-calling agent with 6 typed Go tools. It writes coding challenges, evaluates pasted code against rubrics, updates progress and replans. It **streams its real progress**, shows a **timeline** of every model call, retry and tool, and asks for **approval** before replanning or resetting steps. On LLM failure you get a clearly labelled deterministic fallback, and the **Failure lab** reproduces six failure modes on demand. |
+
+### Beyond the brief
+
+| | |
+|---|---|
+| **Failure lab** | *Settings*: provider down, timeout, 429, bad key, invalid output, or a drop mid-loop after a real tool call. Each runs the real error path. |
+| **Agent eval suite** | `go run ./cmd/agenteval`: 17 scripted adversarial scenarios (prompt injection, foreign IDs, smuggled `user_id`, unknown tools, floods, loops, every failure mode). Keyless and deterministic; see [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md). |
+| **Human in the loop** | Replans, skips and resets proposed by the model wait for *Approve*; approval runs the same validated tool once. |
+| **Observability** | A per-turn trace (model, attempt, fallback model, tool, fallback) is stored with each run and drawn as an SVG timeline. |
+| **Quality gate** | CI runs gofmt, a templ drift check, vet, staticcheck, `go test -race` against PostgreSQL, the scorecard and the worklog check. |
+| **Agentic practice** | [AGENTS.md](AGENTS.md), [.github/prompts](.github/prompts/), and a scrubbed full session log in [.agent-logs](.agent-logs/). |
 
 ## Quick start
 
@@ -212,12 +223,14 @@ UI templates are Templ files. After editing a `.templ`, run `go run github.com/a
 
 ## Three-minute demo script
 
-1. **Profile**: sign in with the demo account (or *Open the demo profile* in local mode) → *My Skills* (PHP/Laravel developer; Go is Beginner).
-2. **Gaps**: *Skill Intelligence*. Coverage 48%. Raise Docker to Expert and watch coverage drop; add Kubernetes.
-3. **Path**: *Generate roadmap*. Golang comes first because the other Go steps wait on it.
-4. **Progress**: complete milestone 1 → the toast names the next step → *Accept level*.
-5. **Agent**: *AI Mentor* → "Give me a coding challenge" → paste a solution in a ``` block → evaluation.
-6. **Adapt**: switch the goal to *AI Agent Engineer* → *Replan* → v2 shows kept/added/dropped/preserved. Then *Settings → Failure lab → Fails mid-loop*, ask again, and you get a labelled fallback.
+The timed script, with narration and a pre-submission checklist, is in [docs/DEMO.md](docs/DEMO.md). `pwsh scripts/predemo.ps1` checks the app and repository first. In short:
+
+1. **Profile**: *My Skills* → import a CV line → confirm.
+2. **Gaps**: *Skill Intelligence*: the radar and coverage; retarget a requirement and watch it recalculate.
+3. **Path**: *Generate roadmap*, open a milestone (objectives, rubric, prerequisites), export to calendar.
+4. **Agent**: *AI Mentor* → coding challenge (live progress, then the timeline) → paste a solution → evaluation → completion is allowed only after a pass.
+5. **Adapt**: "replan my roadmap" → *Approve* → v2 with kept / added / dropped.
+6. **Failure**: *Settings → Failure lab → Fails mid-loop* → ask again → labelled fallback that keeps the executed tool.
 
 ## Known limitations
 
@@ -227,7 +240,8 @@ UI templates are Templ files. After editing a `.templ`, run `go run github.com/a
 - The rate limiter is in-memory, per instance; use a shared store before scaling out horizontally.
 - Light/Dark tokens use CSS `light-dark()` (Chrome/Edge 123+, Firefox 120+, Safari 17.5+).
 - Fallback replies only understand a fixed set of intents (gaps, progress, challenge, explain, evaluate, replan, generate).
-- No streaming of LLM output; the chat shows an animated progress bubble instead. Gemini needs tool-call `extra_content` (thought signatures) echoed back, which the adapter does.
+- The mentor streams its progress steps, not answer tokens: the final reply is validated as a whole before it is shown. Gemini needs tool-call `extra_content` (thought signatures) echoed back, which the adapter does.
+- Skill import knows a curated alias and package list; anything else must be added by hand.
 - No audit-log retention policy yet.
 
 ## Submission
@@ -235,4 +249,6 @@ UI templates are Templ files. After editing a `.templ`, run `go run github.com/a
 - Stack: **Go** (Go 1.27, chi, pgx v5, Templ, HTMX 2, PostgreSQL 17, go-oidc + Auth0)
 - Repository URL / demo video: *to be added by the author*
 - Decision log: [.worklog/README.md](.worklog/README.md)
-- Agent configuration: [AGENTS.md](AGENTS.md)
+- Agent configuration: [AGENTS.md](AGENTS.md), [.github/copilot-instructions.md](.github/copilot-instructions.md), [.github/prompts](.github/prompts/)
+- Agent session log (scrubbed): [.agent-logs](.agent-logs/)
+- Agent evaluation scorecard: [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md) · demo script: [docs/DEMO.md](docs/DEMO.md)
