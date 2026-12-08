@@ -17,6 +17,10 @@ templ SkillsPage(c Chrome, d SkillsData) {
 					@AddSkillForm(d.Graph, d.Errors)
 				</article>
 				<article class="card">
+					<h2 class="card-title">Import from CV, go.mod or package.json</h2>
+					@ImportForm()
+				</article>
+				<article class="card">
 					<h2 class="card-title">Profile</h2>
 					@ProfileForm(d.Profile, d.Errors)
 				</article>
@@ -128,5 +132,58 @@ templ ProfileForm(p profile.Profile, errs map[string]string) {
 templ fieldError(errs map[string]string, key string) {
 	if e, ok := errs[key]; ok {
 		<p class="field-error">{ e }</p>
+	}
+}
+
+// ImportForm takes pasted text; the review table replaces #import-review.
+templ ImportForm() {
+	<form class="form" method="post" action="/skills/import/preview" hx-post="/skills/import/preview" hx-target="#import-review" hx-swap="innerHTML">
+		<label>
+			Paste text
+			<textarea name="text" rows="5" maxlength="20000" required placeholder="Paste your CV or LinkedIn summary, a go.mod, or a package.json…"></textarea>
+		</label>
+		<button class="btn" type="submit">Detect skills</button>
+		<p class="small muted">Matched against the skill graph in Go; no AI and nothing is saved until you confirm. Levels come only from phrases like “5 years of Go”; otherwise Basic.</p>
+	</form>
+	<div id="import-review"></div>
+}
+
+// ImportReview lists detected skills for the user to adjust and confirm.
+templ ImportReview(d ImportData) {
+	if len(d.Rows) == 0 {
+		<p class="alert info small">No skills from the graph were found in that text.</p>
+	} else {
+		<form class="import-review" method="post" action="/skills/import" hx-post="/skills/import" hx-target="#skill-table" hx-swap="outerHTML">
+			<p class="small muted">Detected { itoa(len(d.Rows)) } skills from { string(d.Kind) }. Untick anything wrong, adjust levels, then import.</p>
+			<table class="table compact">
+				<thead><tr><th><span class="sr-only">Import</span></th><th>Skill and evidence</th><th>Level</th></tr></thead>
+				<tbody>
+					for _, row := range d.Rows {
+						<tr>
+							<td>
+								<input type="hidden" name="skill_id" value={ itoa(row.SkillID) }/>
+								<input type="hidden" name={ "years_" + itoa(row.SkillID) } value={ years(row.Years) }/>
+								<input type="checkbox" name={ "keep_" + itoa(row.SkillID) } checked?={ row.Current < row.Level } aria-label={ "Import " + row.Name }/>
+							</td>
+							<td>
+								<strong>{ row.Name }</strong>
+								if row.Current > 0 {
+									<small class="muted"> · now { row.Current.String() }</small>
+								}
+								<div class="small muted evidence">{ row.Evidence }</div>
+							</td>
+							<td>
+								<select name={ "level_" + itoa(row.SkillID) } aria-label={ "Level for " + row.Name }>
+									for _, l := range skills.Levels() {
+										<option value={ lvl(l) } selected?={ l == row.Level }>{ l.String() }</option>
+									}
+								</select>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			<button class="btn primary" type="submit">Import selected</button>
+		</form>
 	}
 }

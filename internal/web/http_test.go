@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -354,5 +355,45 @@ func TestMentorAPIWithScriptedLLM(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("malformed JSON must be 422, got %d", res.StatusCode)
+	}
+}
+
+func TestSkillImportPreviewAndConfirm(t *testing.T) {
+	srv, a := newServer(t, llm.Disabled{})
+	c := newClient(t, srv)
+	c.do(http.MethodPost, "/demo", url.Values{}, false)
+
+	res, body := c.post("/skills/import/preview", url.Values{"text": {"9 years building Go services. Some Kubernetes and Terraform."}})
+	expect(t, res, body, 200, "Detected 3 skills", "Golang", "Kubernetes", "Terraform", "9 years building Go services")
+	before := mustGet(c, "/api/v1/profile")
+	if strings.Contains(before, "Terraform") {
+		t.Fatal("preview must not save anything")
+	}
+
+	ids := map[string]string{}
+	for _, name := range []string{"Golang", "Kubernetes", "Terraform"} {
+		sk := a.Graph.Search(name, 1)
+		ids[name] = strconv.Itoa(sk[0].ID)
+	}
+	form := url.Values{"skill_id": {ids["Golang"], ids["Kubernetes"], ids["Terraform"]}}
+	form.Set("keep_"+ids["Golang"], "on")
+	form.Set("level_"+ids["Golang"], "5")
+	form.Set("years_"+ids["Golang"], "9")
+	form.Set("keep_"+ids["Terraform"], "on")
+	form.Set("level_"+ids["Terraform"], "2")
+	res, body = c.post("/skills/import", form)
+	expect(t, res, body, 200, "Terraform")
+	if !strings.Contains(res.Header.Get("HX-Trigger"), "Imported 2 skills") {
+		t.Fatalf("toast missing: %q", res.Header.Get("HX-Trigger"))
+	}
+	after := mustGet(c, "/api/v1/profile")
+	if !strings.Contains(after, "Terraform") || strings.Contains(after, `"Kubernetes"`) {
+		t.Fatalf("only the kept rows must be saved: %s", after)
+	}
+
+	form.Set("level_"+ids["Terraform"], "9")
+	res, _ = c.post("/skills/import", form)
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("an invalid level must reject the whole batch, got %d", res.StatusCode)
 	}
 }

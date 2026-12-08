@@ -517,3 +517,10 @@ body.auth-page { min-height: 100vh; background:
 .action-pending { border-color: var(--warn-line); background: var(--warn-soft); }
 .action-approved { border-color: var(--ok-line); background: var(--ok-soft); }
 .action-failed { border-color: var(--bad-line); background: var(--bad-soft); }
+
+/* Skill import review */
+#import-review:not(:empty) { margin-top: .75rem; }
+.import-review .table td { vertical-align: middle; }
+.import-review input[type="checkbox"] { width: auto; }
+.import-review select { min-width: 0; width: auto; }
+.import-review .evidence { overflow-wrap: anywhere; margin-top: .15rem; }

@@ -7,6 +7,7 @@ import (
 	"skillpilot/internal/goals"
 	"skillpilot/internal/profile"
 	"skillpilot/internal/roadmap"
+	"skillpilot/internal/skillimport"
 	"skillpilot/internal/skills"
 )
 
@@ -28,6 +29,18 @@ type SkillsData struct {
 	Skills  []profile.UserSkill
 	Graph   *skills.Graph
 	Errors  map[string]string
+}
+
+// ImportRow is one detected skill on the import review screen.
+type ImportRow struct {
+	skillimport.Match
+	Current skills.Level // the user's current level, None when not on the profile
+}
+
+// ImportData feeds the import review screen.
+type ImportData struct {
+	Kind skillimport.Kind
+	Rows []ImportRow
 }
 
 // IntelData feeds the Skill Intelligence page.

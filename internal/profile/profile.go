@@ -221,6 +221,28 @@ func (s *Store) UpsertSkill(ctx context.Context, userID int64, in SkillInput) er
 	return wrapFK(err)
 }
 
+// UpsertSkills saves several self-reported skills in one transaction: all are validated
+// first, and nothing is written if any is invalid.
+func (s *Store) UpsertSkills(ctx context.Context, userID int64, in []SkillInput) error {
+	for _, sk := range in {
+		if err := s.validateSkill(sk); err != nil {
+			return err
+		}
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		for _, sk := range in {
+			if _, err := tx.Exec(ctx, `INSERT INTO user_skills (user_id, skill_id, proficiency, years, source)
+				VALUES ($1, $2, $3, $4, 'self')
+				ON CONFLICT (user_id, skill_id) DO UPDATE
+				SET proficiency = EXCLUDED.proficiency, years = EXCLUDED.years, source = 'self', updated_at = now()`,
+				userID, sk.SkillID, int16(sk.Proficiency), sk.Years); err != nil {
+				return wrapFK(err)
+			}
+		}
+		return nil
+	})
+}
+
 // RaiseSkillFromMilestone raises a skill to at least level after the user
 // accepts a completed milestone. It never lowers an existing level.
 func (s *Store) RaiseSkillFromMilestone(ctx context.Context, q database.Querier, userID int64, skillID int, level skills.Level) error {

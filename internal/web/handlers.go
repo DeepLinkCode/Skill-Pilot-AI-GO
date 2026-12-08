@@ -2,7 +2,9 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"skillpilot/internal/apperr"
@@ -10,6 +12,7 @@ import (
 	"skillpilot/internal/llm"
 	"skillpilot/internal/profile"
 	"skillpilot/internal/roadmap"
+	"skillpilot/internal/skillimport"
 	"skillpilot/internal/skills"
 	"skillpilot/internal/web/views"
 )
@@ -77,6 +80,73 @@ func (s *Server) saveSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.afterSkillChange(w, r, s.Graph.Name(in.SkillID)+" saved")
+}
+
+// importPreview detects skills in pasted text and renders a review table. Nothing is saved.
+func (s *Server) importPreview(w http.ResponseWriter, r *http.Request) {
+	text := r.PostFormValue("text")
+	if strings.TrimSpace(text) == "" {
+		s.fail(w, r, apperr.Invalid("text", "paste a CV, a profile summary, a go.mod or a package.json"))
+		return
+	}
+	if len(text) > skillimport.MaxInput {
+		s.fail(w, r, apperr.Invalid("text", "at most 20,000 characters"))
+		return
+	}
+	res := s.Importer.Detect(text)
+	have, err := s.Profiles.Skills(r.Context(), uid(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	current := map[int]skills.Level{}
+	for _, h := range have {
+		current[h.SkillID] = h.Proficiency
+	}
+	d := views.ImportData{Kind: res.Kind}
+	for _, m := range res.Matches {
+		d.Rows = append(d.Rows, views.ImportRow{Match: m, Current: current[m.SkillID]})
+	}
+	s.render(w, r, http.StatusOK, views.ImportReview(d))
+}
+
+// importSkills saves the rows the user kept on the review screen, in one transaction.
+func (s *Server) importSkills(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, apperr.Invalid("form", "could not read the form"))
+		return
+	}
+	var in []profile.SkillInput
+	for _, raw := range r.PostForm["skill_id"] {
+		id, err := strconv.Atoi(raw)
+		if err != nil {
+			s.fail(w, r, apperr.Invalid("skill_id", "unknown skill"))
+			return
+		}
+		if r.PostFormValue("keep_"+raw) != "on" {
+			continue
+		}
+		lv, err := strconv.Atoi(r.PostFormValue("level_" + raw))
+		if err != nil {
+			s.fail(w, r, apperr.Invalid("proficiency", "choose a level"))
+			return
+		}
+		years, _ := strconv.ParseFloat(r.PostFormValue("years_"+raw), 64)
+		in = append(in, profile.SkillInput{SkillID: id, Proficiency: skills.Level(lv), Years: years})
+	}
+	if len(in) == 0 {
+		s.fail(w, r, apperr.Invalid("skill_id", "select at least one skill to import"))
+		return
+	}
+	if len(in) > 60 {
+		s.fail(w, r, apperr.Invalid("skill_id", "import at most 60 skills at once"))
+		return
+	}
+	if err := s.Profiles.UpsertSkills(r.Context(), uid(r), in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.afterSkillChange(w, r, fmt.Sprintf("Imported %d skills", len(in)))
 }
 
 func (s *Server) deleteSkill(w http.ResponseWriter, r *http.Request) {

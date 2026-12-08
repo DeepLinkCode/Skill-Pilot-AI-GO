@@ -90,6 +90,8 @@ func (s *Server) Routes() http.Handler {
 			r.Get("/skills", s.skillsPage)
 			r.Post("/skills", s.saveSkill)
 			r.Post("/skills/{skillID}/delete", s.deleteSkill)
+			r.Post("/skills/import/preview", s.importPreview)
+			r.Post("/skills/import", s.importSkills)
 			r.Post("/profile", s.saveProfile)
 			r.Post("/profile/delete", s.deleteProfile)
 

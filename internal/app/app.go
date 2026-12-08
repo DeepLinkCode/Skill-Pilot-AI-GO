@@ -17,6 +17,7 @@ import (
 	"skillpilot/internal/llm"
 	"skillpilot/internal/profile"
 	"skillpilot/internal/roadmap"
+	"skillpilot/internal/skillimport"
 	"skillpilot/internal/skills"
 )
 
@@ -31,6 +32,7 @@ type App struct {
 	Roadmaps    *roadmap.Service
 	Assignments *assignments.Evaluator
 	Mentor      *agent.Mentor
+	Importer    *skillimport.Matcher
 	Provider    llm.Provider
 	Auth        *auth.Store
 	// OIDC is nil when Config.Auth.Mode is local (development without an identity provider).
@@ -49,6 +51,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, g *skills.Grap
 	}
 	a.Goals = goals.NewStore(pool, g)
 	a.Roadmaps = roadmap.NewService(pool, g, a.Profiles, a.Goals)
+	a.Importer = skillimport.NewMatcher(g)
 	a.Assignments = assignments.NewEvaluator(pool, a.Roadmaps, a.ProviderFor, cfg.LLM.Timeout*2)
 	tools := agent.Tools(agent.Domain{Roadmaps: a.Roadmaps, Assignments: a.Assignments})
 	cb := &agent.ContextBuilder{Profiles: a.Profiles, Goals: a.Goals, Roadmaps: a.Roadmaps}
