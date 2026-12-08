@@ -158,6 +158,7 @@ templ GoalCard(d IntelData) {
 }
 
 templ GapPanel(d IntelData) {
+	@SkillRadar(d.Gaps)
 	<article class="card">
 		<h2 class="card-title">Gap summary</h2>
 		<div class="stat-row">
@@ -241,4 +242,37 @@ templ DependencyMap(r gaps.Result, g *skills.Graph) {
 			}
 		</div>
 	</section>
+}
+
+// SkillRadar draws current vs target levels for the goal's requirements as an SVG spider chart.
+// Geometry is computed in Go (radar) and emitted as attributes, so the CSP needs no exception.
+templ SkillRadar(r gaps.Result) {
+	if m, ok := radar(r); ok {
+		<article class="card radar-card">
+			<h2 class="card-title">Skill radar</h2>
+			<svg class="radar" viewBox="0 0 360 360" role="img" aria-labelledby="radar-title radar-desc">
+				<title id="radar-title">Current level versus goal target per required skill</title>
+				<desc id="radar-desc">{ radarDescription(r) }</desc>
+				for _, ring := range m.Rings {
+					<polygon class="radar-ring" points={ ring }></polygon>
+				}
+				for _, a := range m.Axes {
+					<line class="radar-spoke" x1={ a.X1 } y1={ a.Y1 } x2={ a.X2 } y2={ a.Y2 }></line>
+				}
+				<polygon class="radar-target" points={ m.Target }></polygon>
+				<polygon class="radar-current" points={ m.Current }></polygon>
+				for _, dot := range m.Dots {
+					<circle class={ dot.Class } cx={ dot.CX } cy={ dot.CY } r="4"><title>{ dot.Title }</title></circle>
+				}
+				for _, a := range m.Axes {
+					<text class="radar-label" x={ a.LX } y={ a.LY } text-anchor={ a.Anchor }><title>{ a.Title }</title>{ a.Label }</text>
+				}
+			</svg>
+			<p class="radar-legend small">
+				<span class="swatch current" aria-hidden="true"></span> You now
+				<span class="swatch target" aria-hidden="true"></span> Goal target
+				<span class="muted">· rings are levels 1–5 · hover a point for details</span>
+			</p>
+		</article>
+	}
 }
