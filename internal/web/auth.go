@@ -198,18 +198,7 @@ func (s *Server) userForIdentity(ctx context.Context, id auth.Identity) (int64, 
 
 // isDemoIdentity matches DEMO_ACCOUNTS entries: a verified email address, or an exact
 // Auth0 user ID such as "auth0|65f..." (useful when the demo user's email is not verified).
-func (s *Server) isDemoIdentity(id auth.Identity) bool {
-	for _, e := range s.Config.DemoEmails {
-		if strings.Contains(e, "|") {
-			if e == strings.ToLower(id.Subject) {
-				return true
-			}
-		} else if id.EmailVerified && id.Email != "" && e == id.Email {
-			return true
-		}
-	}
-	return false
-}
+func (s *Server) isDemoIdentity(id auth.Identity) bool { return matchAccount(s.Config.DemoEmails, id) }
 
 func displayName(id auth.Identity) string {
 	name := id.Name

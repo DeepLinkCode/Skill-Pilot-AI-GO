@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"skillpilot/internal/aisettings"
+	"skillpilot/internal/llm"
 	"strconv"
 	"strings"
 	"time"
@@ -453,4 +455,50 @@ func hostOf(raw string) string {
 		return ""
 	}
 	return strings.TrimPrefix(u.Hostname(), "www.")
+}
+
+func chainAt(chain []aisettings.ChainItem, i int) aisettings.ChainItem {
+	if i < len(chain) {
+		return chain[i]
+	}
+	return aisettings.ChainItem{}
+}
+
+// providerFor is the provider whose model list the slot autocompletes from.
+func providerFor(ps []aisettings.ProviderRow, cur aisettings.ChainItem) int64 {
+	if cur.ProviderID != 0 {
+		return cur.ProviderID
+	}
+	if len(ps) > 0 {
+		return ps[0].ID
+	}
+	return 0
+}
+
+func firstModel(chain []aisettings.ChainItem) string {
+	if len(chain) > 0 {
+		return chain[0].Model
+	}
+	return ""
+}
+
+func apiLabel(api string) string {
+	if api == llm.APIAnthropic {
+		return "Anthropic"
+	}
+	return "OpenAI-compatible"
+}
+
+func keyPlaceholder(p aisettings.ProviderRow, edit bool) string {
+	if edit && p.HasKey {
+		return "Leave empty to keep " + p.KeyHint
+	}
+	return "sk-…  (stored encrypted, never shown again)"
+}
+
+func modelLabel(m llm.ModelInfo) string {
+	if m.Name != "" && m.Name != m.ID {
+		return m.Name
+	}
+	return ""
 }

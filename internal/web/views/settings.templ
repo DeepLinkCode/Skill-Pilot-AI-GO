@@ -5,7 +5,10 @@ templ SettingsPage(c Chrome, d SettingsData) {
 		@PageHead("Settings", "AI provider status, failure simulation and profile data.")
 		<section class="grid g2">
 			<article class="card">
-				<h2 class="card-title">AI provider</h2>
+				<div class="row between">
+					<h2 class="card-title">AI provider</h2>
+					<a class="btn small" href="/settings/ai">Manage providers →</a>
+				</div>
 				<dl class="kv">
 					for _, k := range []string{"Provider", "Model", "Fallback models", "Base URL", "Timeout", "Retries", "Max tool calls / message"} {
 						<dt>{ k }</dt>

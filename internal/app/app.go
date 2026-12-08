@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skillpilot/internal/agent"
+	"skillpilot/internal/aisettings"
 	"skillpilot/internal/assignments"
 	"skillpilot/internal/auth"
 	"skillpilot/internal/bootstrap"
@@ -39,7 +40,13 @@ type App struct {
 	Library     *library.Guides
 	Shares      *export.Shares
 	Provider    llm.Provider
-	Auth        *auth.Store
+	// AI holds providers and the model chain managed in Settings; when it has a chain, that
+	// chain replaces Provider (the env default).
+	AI   *aisettings.Store
+	Auth *auth.Store
+	// UseStoredAI makes ProviderFor use the chain stored in Settings (set by cmd/server; tests
+	// that inject a scripted provider leave it off).
+	UseStoredAI bool
 	// OIDC is nil when Config.Auth.Mode is local (development without an identity provider).
 	OIDC *auth.OIDC
 }
@@ -48,6 +55,11 @@ type App struct {
 // provider (llm.Disabled when none is configured).
 func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, g *skills.Graph, base llm.Provider) *App {
 	a := &App{Config: cfg, Log: log, Pool: pool, Graph: g, Provider: base}
+	ai, err := aisettings.NewStore(pool, cfg.SettingsKey, aisettings.Tuning{Timeout: cfg.LLM.Timeout, MaxRetries: cfg.LLM.MaxRetries}, base)
+	if err != nil {
+		panic(err) // config validation guarantees a usable secret
+	}
+	a.AI = ai
 	a.Profiles = profile.NewStore(pool, g)
 	a.Auth = auth.NewStore(pool, cfg.SessionSecret)
 	a.Shares = export.NewShares(pool, cfg.SessionSecret)
@@ -78,6 +90,9 @@ func (a *App) ProviderFor(ctx context.Context, userID int64) llm.Provider {
 			return sim
 		}
 	}
+	if a.UseStoredAI {
+		return a.AI.Current(ctx)
+	}
 	return a.Provider
 }
 
@@ -90,7 +105,28 @@ func ProviderFromConfig(c config.LLMConfig) llm.Provider {
 		Timeout: c.Timeout, MaxRetries: c.MaxRetries})
 }
 
-// ConfigSummary describes the LLM configuration without secrets.
+// LiveSummary describes the model chain in use: the one saved in Settings, else the env one.
+func (a *App) LiveSummary(ctx context.Context) map[string]string {
+	m := a.ConfigSummary()
+	if !a.UseStoredAI {
+		return m
+	}
+	chain, err := a.AI.Chain(ctx)
+	if err != nil || len(chain) == 0 {
+		return m
+	}
+	var fb []string
+	for _, it := range chain[1:] {
+		fb = append(fb, it.Model+" ("+it.Provider+")")
+	}
+	m["Provider"] = chain[0].Provider + " (managed in Settings)"
+	m["Model"] = chain[0].Model
+	m["Fallback models"] = orDash(strings.Join(fb, ", "))
+	m["Base URL"] = "see AI providers"
+	return m
+}
+
+// ConfigSummary describes the env LLM configuration without secrets.
 func (a *App) ConfigSummary() map[string]string {
 	c := a.Config.LLM
 	m := map[string]string{

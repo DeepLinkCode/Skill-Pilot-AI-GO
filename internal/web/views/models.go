@@ -2,6 +2,7 @@ package views
 
 import (
 	"skillpilot/internal/agent"
+	"skillpilot/internal/aisettings"
 	"skillpilot/internal/assignments"
 	"skillpilot/internal/export"
 	"skillpilot/internal/gaps"
@@ -129,6 +130,20 @@ type SettingsData struct {
 	Config  map[string]string
 	// FailureModes are the failure lab options (excluding "off").
 	FailureModes []Option
+}
+
+// AISettingsData feeds the AI providers page.
+type AISettingsData struct {
+	Admin     bool
+	Stored    bool // a chain is saved in the database (otherwise env settings apply)
+	Providers []aisettings.ProviderRow
+	Chain     []aisettings.ChainItem
+	Env       map[string]string
+}
+
+// TestResult is the outcome of "Send test" for one model.
+type TestResult struct {
+	Model, Reply, Error, Took string
 }
 
 // Option is a value/label pair for radio groups and selects.

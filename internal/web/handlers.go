@@ -530,7 +530,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stats, _ := s.Mentor.Stats(r.Context(), c.User.ID)
-	s.render(w, r, http.StatusOK, views.SettingsPage(c, views.SettingsData{Profile: c.User, AI: c.AI, Stats: stats, Config: s.ConfigSummary(), FailureModes: failureOptions()}))
+	s.render(w, r, http.StatusOK, views.SettingsPage(c, views.SettingsData{Profile: c.User, AI: c.AI, Stats: stats, Config: s.LiveSummary(r.Context()), FailureModes: failureOptions()}))
 }
 
 func failureOptions() []views.Option {

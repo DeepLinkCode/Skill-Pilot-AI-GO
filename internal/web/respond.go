@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -181,7 +182,7 @@ func (s *Server) chrome(r *http.Request, title, active string) (views.Chrome, er
 	if err != nil {
 		return views.Chrome{}, err
 	}
-	c := views.Chrome{Title: title, Active: active, User: p, AI: s.aiStatus(p.FailureMode),
+	c := views.Chrome{Title: title, Active: active, User: p, AI: s.aiStatusFor(r.Context(), p.FailureMode),
 		Flash: truncate(r.URL.Query().Get("flash"), 200), Theme: p.Theme, Path: r.URL.Path}
 	if s.Config.Auth.Mode == config.AuthAuth0 {
 		if id, err := s.Auth.IdentityOf(r.Context(), p.ID); err == nil {
@@ -190,6 +191,17 @@ func (s *Server) chrome(r *http.Request, title, active string) (views.Chrome, er
 		}
 	}
 	return c, nil
+}
+
+// aiStatusFor reports the live primary model: the chain saved in Settings, else the env model.
+func (s *Server) aiStatusFor(ctx context.Context, failureMode string) views.AIStatus {
+	ai := s.aiStatus(failureMode)
+	if s.UseStoredAI {
+		if chain, err := s.AI.Chain(ctx); err == nil && len(chain) > 0 {
+			ai.Configured, ai.Name = true, chain[0].Model
+		}
+	}
+	return ai
 }
 
 func (s *Server) aiStatus(failureMode string) views.AIStatus {

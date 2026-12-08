@@ -1,0 +1,197 @@
+package views
+
+import "skillpilot/internal/aisettings"
+import "skillpilot/internal/llm"
+
+templ AISettingsPage(c Chrome, d AISettingsData) {
+	@Layout(c) {
+		@PageHead("AI providers", "Choose the models the mentor, evaluator and study guides use, with fallbacks across providers.") {
+			<a class="btn ghost small" href="/settings">← Settings</a>
+		}
+		<section class="grid g2">
+			<article class="card">
+				<h2 class="card-title">Model chain</h2>
+				if d.Stored {
+					<p class="small muted">Requests go to the primary model; if it is down, overloaded, rate-limited or rejects the key, the next model is tried, on any provider. Bad requests stop the chain and the labelled deterministic fallback answers.</p>
+				} else {
+					<p class="alert info small">No chain saved yet, so the server's environment settings apply: <strong>{ d.Env["Model"] }</strong> with fallbacks { d.Env["Fallback models"] }. Add a provider and save a chain to manage it here.</p>
+				}
+				if !d.Admin {
+					<ol class="bullets">
+						for _, it := range d.Chain {
+							<li><strong>{ it.Model }</strong> <span class="muted">on { it.Provider }</span></li>
+						}
+					</ol>
+					<p class="small muted">Only administrators can change providers and models.</p>
+				} else if len(d.Providers) == 0 {
+					<p class="muted">No providers yet: add one on the right, then choose its models here.</p>
+				} else {
+					<form class="chain-form" method="post" action="/settings/ai/chain" hx-post="/settings/ai/chain" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+						for i := 0; i < aisettings.MaxChain; i++ {
+							@chainRow(i, d.Providers, chainAt(d.Chain, i))
+						}
+						<div class="row">
+							<button class="btn primary" type="submit">Save chain</button>
+							<span class="small muted">Leave a model empty to skip that slot.</span>
+						</div>
+					</form>
+					<h3 class="section-title">Test a model</h3>
+					<form class="row wrap test-form" method="post" action="/settings/ai/test" hx-post="/settings/ai/test" hx-target="#test-result" hx-swap="innerHTML" hx-disabled-elt="find button">
+						<select name="provider_id" aria-label="Provider">
+							for _, p := range d.Providers {
+								<option value={ i64(p.ID) }>{ p.Name }</option>
+							}
+						</select>
+						<input name="model" placeholder="model id" aria-label="Model" list={ "models-" + i64(d.Providers[0].ID) } value={ firstModel(d.Chain) }/>
+						<button class="btn small" type="submit">Send test</button>
+						<span class="htmx-indicator small muted">Calling…</span>
+					</form>
+					<div id="test-result"></div>
+				}
+			</article>
+			<article class="card">
+				<h2 class="card-title">Providers</h2>
+				if len(d.Providers) == 0 {
+					<p class="muted small">None yet.</p>
+				}
+				for _, p := range d.Providers {
+					<div class="provider-card">
+						<div class="row between">
+							<div>
+								<strong>{ p.Name }</strong> <span class="tag">{ apiLabel(p.API) }</span>
+								<p class="small muted mono">{ p.BaseURL }</p>
+								<p class="small muted">
+									if p.HasKey {
+										API key { p.KeyHint } · encrypted at rest
+									} else {
+										No API key
+									}
+								</p>
+							</div>
+						</div>
+						if d.Admin {
+							<div class="row wrap">
+								<form method="post" action={ templ.SafeURL("/settings/ai/providers/" + i64(p.ID) + "/models") } hx-post={ "/settings/ai/providers/" + i64(p.ID) + "/models" }
+									hx-target={ "#models-wrap-" + i64(p.ID) } hx-swap="innerHTML" hx-disabled-elt="find button">
+									<button class="btn small" type="submit">Fetch models</button>
+									<span class="htmx-indicator small muted">Fetching…</span>
+								</form>
+								<details class="inline-edit">
+									<summary class="btn ghost small">Edit</summary>
+									@providerForm(p, true)
+								</details>
+								<form method="post" action={ templ.SafeURL("/settings/ai/providers/" + i64(p.ID) + "/delete") } hx-post={ "/settings/ai/providers/" + i64(p.ID) + "/delete" }
+									hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-confirm={ "Remove " + p.Name + " and its chain entries?" }>
+									<button class="btn ghost small danger" type="submit">Remove</button>
+								</form>
+							</div>
+						}
+						<div id={ "models-wrap-" + i64(p.ID) }>
+							<datalist id={ "models-" + i64(p.ID) }></datalist>
+						</div>
+					</div>
+				}
+				if d.Admin {
+					<h3 class="section-title">Add a provider</h3>
+					@providerForm(aisettings.ProviderRow{API: llm.APIOpenAI}, false)
+				}
+			</article>
+		</section>
+	}
+}
+
+templ chainRow(i int, providers []aisettings.ProviderRow, cur aisettings.ChainItem) {
+	<div class="chain-row">
+		<span class="chain-pos">
+			if i == 0 {
+				Primary
+			} else {
+				Fallback { itoa(i) }
+			}
+		</span>
+		<select name={ "provider_" + itoa(i) } aria-label={ "Provider for slot " + itoa(i+1) } data-model-list={ "model_" + itoa(i) }>
+			if i > 0 {
+				<option value="">—</option>
+			}
+			for _, p := range providers {
+				<option value={ i64(p.ID) } selected?={ p.ID == cur.ProviderID }>{ p.Name }</option>
+			}
+		</select>
+		<input id={ "model_" + itoa(i) } name={ "model_" + itoa(i) } value={ cur.Model } placeholder="model id, e.g. gemini-3.5-flash-lite"
+			list={ "models-" + i64(providerFor(providers, cur)) } autocomplete="off" aria-label={ "Model for slot " + itoa(i+1) }/>
+	</div>
+}
+
+templ providerForm(p aisettings.ProviderRow, edit bool) {
+	<form class="form provider-form" method="post" action="/settings/ai/providers" hx-post="/settings/ai/providers" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
+		if edit {
+			<input type="hidden" name="id" value={ i64(p.ID) }/>
+		}
+		<div class="row">
+			<label>
+				Name
+				<input name="name" value={ p.Name } required maxlength="60" placeholder="e.g. Omniroute"/>
+			</label>
+			<label>
+				API
+				<select name="api">
+					<option value="openai" selected?={ p.API == llm.APIOpenAI }>OpenAI-compatible</option>
+					<option value="anthropic" selected?={ p.API == llm.APIAnthropic }>Anthropic</option>
+				</select>
+			</label>
+		</div>
+		<label>
+			Base URL
+			<input name="base_url" value={ p.BaseURL } required placeholder="https://api.openai.com/v1" inputmode="url"/>
+		</label>
+		<label>
+			API key
+			<input name="api_key" type="password" autocomplete="off" placeholder={ keyPlaceholder(p, edit) }/>
+		</label>
+		if edit && p.HasKey {
+			<label class="check"><input type="checkbox" name="clear_key"/> Remove the stored key</label>
+		}
+		<button class="btn primary small" type="submit">
+			if edit {
+				Save changes
+			} else {
+				Add provider
+			}
+		</button>
+		<p class="small muted">Examples: OpenAI <code>https://api.openai.com/v1</code>, Gemini <code>https://generativelanguage.googleapis.com/v1beta/openai</code>, Anthropic <code>https://api.anthropic.com/v1</code>, local Ollama <code>http://localhost:11434/v1</code>.</p>
+	</form>
+}
+
+// ModelList is swapped in after "Fetch models": a datalist for autocompletion plus a summary.
+templ ModelList(providerID int64, models []llm.ModelInfo, errMsg string) {
+	<datalist id={ "models-" + i64(providerID) }>
+		for _, m := range models {
+			<option value={ m.ID }>{ modelLabel(m) }</option>
+		}
+	</datalist>
+	if errMsg != "" {
+		<p class="small bad">{ errMsg }</p>
+	} else {
+		<details class="model-list">
+			<summary class="small">{ itoa(len(models)) } models available · type in a model field to autocomplete</summary>
+			<ul class="small mono">
+				for _, m := range models {
+					<li>
+						{ m.ID }
+						if !m.Tools {
+							<span class="tag" title="The provider reports no tool calling; the mentor needs tools">no tools</span>
+						}
+					</li>
+				}
+			</ul>
+		</details>
+	}
+}
+
+templ TestPanel(t TestResult) {
+	if t.Error != "" {
+		<p class="alert error small"><strong>{ t.Model }</strong> failed after { t.Took }: { t.Error }</p>
+	} else {
+		<p class="alert info small"><strong>{ t.Model }</strong> answered in { t.Took }: “{ t.Reply }”</p>
+	}
+}

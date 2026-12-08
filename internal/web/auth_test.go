@@ -7,9 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -432,4 +434,52 @@ func TestAvatarFromProviderThenGravatarThenInitials(t *testing.T) {
 	if strings.Contains(body, "data-avatar") {
 		t.Fatal("no photo and no verified email must show initials only")
 	}
+}
+
+func TestAIProviderSettingsAdminOnlyAndApplied(t *testing.T) {
+	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sk-test-key-1234" {
+			w.WriteHeader(401)
+			return
+		}
+		if r.URL.Path == "/v1/models" {
+			io.WriteString(w, `{"data":[{"id":"model-a"},{"id":"model-b"}]}`)
+			return
+		}
+		io.WriteString(w, `{"model":"model-a","choices":[{"message":{"content":"Hello from the configured provider."}}]}`)
+	}))
+	defer llmSrv.Close()
+	srv, a, idp := newAuthServer(t, map[string]string{"ADMIN_ACCOUNTS": "boss@example.com"})
+	a.UseStoredAI = true
+
+	user := newClient(t, srv)
+	login(t, user, idp, "auth0|user", "user@example.com", true, "/")
+	res, body := user.get("/settings/ai")
+	expect(t, res, body, 200, "Only administrators can change providers")
+	if strings.Contains(body, `name="api_key"`) {
+		t.Fatal("non-admins must not see the provider form")
+	}
+	res, _ = user.post("/settings/ai/providers", url.Values{"name": {"X"}, "api": {"openai"}, "base_url": {llmSrv.URL + "/v1"}})
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("non-admin change must be refused, got %d", res.StatusCode)
+	}
+
+	admin := newClient(t, srv)
+	login(t, admin, idp, "auth0|boss", "boss@example.com", true, "/")
+	res, body = admin.post("/settings/ai/providers", url.Values{"name": {"Gateway"}, "api": {"openai"}, "base_url": {llmSrv.URL + "/v1"}, "api_key": {"sk-test-key-1234"}})
+	expect(t, res, body, 200, "Gateway", "••••1234", "encrypted at rest")
+	if strings.Contains(body, "sk-test-key-1234") {
+		t.Fatal("the API key must never be echoed back")
+	}
+	pid := regexp.MustCompile(`/settings/ai/providers/(\d+)/models`).FindStringSubmatch(body)[1]
+	res, body = admin.post("/settings/ai/providers/"+pid+"/models", url.Values{})
+	expect(t, res, body, 200, `<option value="model-a">`, "2 models available")
+
+	res, body = admin.post("/settings/ai/test", url.Values{"provider_id": {pid}, "model": {"model-a"}})
+	expect(t, res, body, 200, "Hello from the configured provider.")
+	res, body = admin.post("/settings/ai/chain", url.Values{"provider_0": {pid}, "model_0": {"model-a"}})
+	expect(t, res, body, 200, `value="model-a"`)
+
+	res, body = user.post("/mentor", url.Values{"message": {"hello"}})
+	expect(t, res, body, 200, "Hello from the configured provider.")
 }

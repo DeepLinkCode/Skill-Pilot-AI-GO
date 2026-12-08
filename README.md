@@ -25,6 +25,7 @@ It still works when no LLM is available.
 |---|---|
 | **Failure lab** | *Settings*: provider down, timeout, 429, bad key, invalid output, or a drop mid-loop after a real tool call. Each runs the real error path. |
 | **Learning Library** | *Learning Library*: for every milestone, curated, link-checked tutorials, docs and practice (`seeds/resources.json`, 80 links across 29 skills), plus a saved **study guide** written by the AI from those links only (key concepts, ordered plan, pitfalls, warm-up). The mentor's `get_learning_resources` tool recommends the same vetted links. With no AI, the guide is assembled from the curated list and labelled. |
+| **AI providers** | *Settings → AI providers* (admins in `ADMIN_ACCOUNTS`): add any OpenAI-compatible endpoint (OpenAI, Gemini, OpenRouter, Ollama, gateways) or the native **Anthropic** Messages API, **fetch its models**, test one, and build a chain of up to 5 models across providers; outages, 429s and rejected keys fall through to the next provider. API keys are stored **AES-256-GCM encrypted** (HKDF from `SETTINGS_ENCRYPTION_KEY` or `SESSION_SECRET`, bound to the row) and only their last four characters are ever shown. Without a saved chain the `LLM_*` env settings apply. |
 | **Agent eval suite** | `go run ./cmd/agenteval`: 18 scripted adversarial scenarios (prompt injection, foreign IDs, smuggled `user_id`, unknown tools, floods, loops, every failure mode). Keyless and deterministic; see [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md). |
 | **Human in the loop** | Replans, skips and resets proposed by the model wait for *Approve*; approval runs the same validated tool once. |
 | **Observability** | A per-turn trace (model, attempt, fallback model, tool, fallback) is stored with each run and drawn as an SVG timeline. |
@@ -140,14 +141,15 @@ internal/
   gaps                pure deterministic gap analysis
   roadmap             pure Plan/Replan + versioned persistence + state machine
   assignments         rubric evaluation: validated LLM JSON or heuristic
-  llm                 Provider interface, OpenAI-compatible adapter, Disabled/Failing/Scripted
+  llm                 Provider interface, OpenAI-compatible + Anthropic adapters, cross-provider Chain, model listing, Simulate/Scripted
+  aisettings          admin-managed providers and model chain, encrypted API keys
   agent               typed tool registry, bounded mentor loop, intent fallback, approvals, traces
   agenteval           scripted adversarial scenarios (also `cmd/agenteval`)
   library             curated references per skill + cached AI study guides with fallback
   skillimport · export  CV/go.mod skill matching · Markdown/iCalendar export and share links
   app                 wiring
   web, web/views      chi routes, auth/proxy/rate-limit middleware, handlers, Templ components
-migrations/           001 profiles/skills/goals · 002 roadmaps/progress · 003 assignments/agent · 004 auth/theme · 005–011 failure lab, traces, approvals, shares, avatars, study guides
+migrations/           001 profiles/skills/goals · 002 roadmaps/progress · 003 assignments/agent · 004 auth/theme · 005–012 failure lab, traces, approvals, shares, avatars, study guides, AI providers
 seeds/                taxonomy.json (extensions + prerequisite edges) · goals.json (templates) · resources.json (Learning Library)
 ```
 
@@ -237,6 +239,8 @@ The timed script, with narration and a pre-submission checklist, is in [docs/DEM
 6. **Failure**: *Settings → Failure lab → Fails mid-loop* → ask again → labelled fallback that keeps the executed tool.
 
 ## Known limitations
+
+- The AI provider chain is global (one per deployment) and managed by admins; per-user model choice is not offered. Changing `SETTINGS_ENCRYPTION_KEY` (or `SESSION_SECRET` when it is the fallback) makes stored API keys unreadable, so re-enter them after a rotation.
 
 - Learning Library links are a curated, hand-checked list (`pwsh scripts/check-resources.ps1` verifies every URL). The AI writes study guides but can only cite those links, so skills without a list fall back to their category's references.
 

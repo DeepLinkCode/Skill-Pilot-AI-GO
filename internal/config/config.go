@@ -56,7 +56,13 @@ type Config struct {
 	// DemoEmails (DEMO_ACCOUNTS) are verified emails or exact Auth0 user IDs ("auth0|...") that
 	// receive the synthetic demo profile on first sign-in instead of an empty one.
 	DemoEmails []string
-	LogLevel   string
+	// AdminAccounts (ADMIN_ACCOUNTS) may change the AI provider settings: verified emails or
+	// exact Auth0 user IDs. In local development (no identity provider) everyone is an admin.
+	AdminAccounts []string
+	// SettingsKey encrypts provider API keys stored in the database. It comes from
+	// SETTINGS_ENCRYPTION_KEY, or SESSION_SECRET when unset.
+	SettingsKey []byte
+	LogLevel    string
 	// Per-minute request budgets: sign-in starts per client IP, LLM-backed calls per user.
 	LoginRatePerMinute, LLMRatePerMinute int
 }
@@ -197,6 +203,17 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	errs = append(errs, cfg.loadAuth(getenv, prod)...)
 	errs = append(errs, cfg.loadSession(getenv, prod)...)
 
+	for _, e := range splitList(getenv("ADMIN_ACCOUNTS")) {
+		cfg.AdminAccounts = append(cfg.AdminAccounts, strings.ToLower(e))
+	}
+	if k := strings.TrimSpace(getenv("SETTINGS_ENCRYPTION_KEY")); k != "" {
+		if len(k) < 32 {
+			errs = append(errs, fmt.Errorf("SETTINGS_ENCRYPTION_KEY must be at least 32 characters"))
+		}
+		cfg.SettingsKey = []byte(k)
+	} else {
+		cfg.SettingsKey = cfg.SessionSecret
+	}
 	for _, e := range splitList(valueOr(getenv("DEMO_ACCOUNTS"), getenv("DEMO_ACCOUNT_EMAILS"))) {
 		cfg.DemoEmails = append(cfg.DemoEmails, strings.ToLower(e))
 	}

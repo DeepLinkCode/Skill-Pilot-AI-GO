@@ -113,6 +113,7 @@ func run() error {
 	provider := app.ProviderFromConfig(cfg.LLM)
 	logger.Info("llm provider", "name", provider.Name(), "enabled", cfg.LLM.Enabled())
 	application := app.New(cfg, logger, pool, graph, provider)
+	application.UseStoredAI = true
 
 	static, err := fs.Sub(skillpilot.Static, "web/static")
 	if err != nil {

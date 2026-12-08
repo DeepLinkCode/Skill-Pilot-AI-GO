@@ -29,6 +29,8 @@ See README "Architecture". Rules:
   Tools that discard visible progress are wrapped in `confirmWhen`, so the user approves them (`agent_actions`).
 - Agent observability: LLM calls, provider attempts and tools record `llm.Trace` spans (names, timings and error kinds only)
   and report `llm.Progress` lines for streaming. Never put prompts, keys or raw provider output in either.
+- AI provider API keys entered in Settings are encrypted with `aisettings` (AES-GCM, row-bound AAD) and never returned,
+  rendered or logged; only `key_hint` is shown. Provider changes are admin-only (`ADMIN_ACCOUNTS`), checked on the server.
 - Learning Library links live only in `seeds/resources.json` (validated at startup; check URLs with `scripts/check-resources.ps1`).
   LLM output may cite them by number but never add URLs; keep `ParseLLMGuide` and the curated fallback in sync.
 - Failure handling is demonstrable: add every new failure mode to `llm.Simulate` (Settings → Failure lab) and to `internal/agenteval`.

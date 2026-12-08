@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
-	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -165,7 +163,7 @@ func (o *OpenAI) generate(ctx context.Context, model string, req Request, retrie
 	var lastErr error
 	for attempt := 0; attempt <= retries; attempt++ {
 		if attempt > 0 {
-			delay := o.backoff(attempt, lastErr)
+			delay := backoffDelay(o.cfg.BaseBackoff, attempt, lastErr)
 			Progress(ctx, fmt.Sprintf("%s returned %s; retrying in %.1fs…", model, KindOf(lastErr), delay.Seconds()))
 			select {
 			case <-ctx.Done():
@@ -197,14 +195,15 @@ func (o *OpenAI) generate(ctx context.Context, model string, req Request, retrie
 	return Response{}, lastErr
 }
 
-func (o *OpenAI) backoff(attempt int, last error) time.Duration {
+// backoffDelay is exponential backoff with jitter; a 429 with Retry-After waits that long (≤10s).
+func backoffDelay(base time.Duration, attempt int, last error) time.Duration {
 	var e *Error
 	if errors.As(last, &e) && e.Kind == KindRateLimited {
 		if ra, ok := e.Err.(retryAfter); ok && ra > 0 {
 			return min(time.Duration(ra), 10*time.Second)
 		}
 	}
-	d := o.cfg.BaseBackoff << (attempt - 1)
+	d := base << (attempt - 1)
 	return d/2 + rand.N(d/2+1)
 }
 
@@ -231,14 +230,7 @@ func (o *OpenAI) once(ctx context.Context, model string, req Request, jsonMode b
 
 	res, err := o.client.Do(httpReq)
 	if err != nil {
-		var ne net.Error
-		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
-			return Response{}, &Error{Kind: KindTimeout, Message: fmt.Sprintf("no response within %s", o.cfg.Timeout), Err: err}
-		}
-		if errors.Is(err, context.Canceled) {
-			return Response{}, &Error{Kind: KindTimeout, Message: "request cancelled", Err: err}
-		}
-		return Response{}, &Error{Kind: KindUnavailable, Message: "connection failed", Err: err}
+		return Response{}, transportError(err, o.cfg.Timeout)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 2<<20))
@@ -247,24 +239,7 @@ func (o *OpenAI) once(ctx context.Context, model string, req Request, jsonMode b
 	}
 
 	if res.StatusCode >= 400 {
-		msg := providerMessage(raw)
-		e := &Error{Status: res.StatusCode, Message: msg}
-		switch {
-		case res.StatusCode == http.StatusTooManyRequests:
-			e.Kind = KindRateLimited
-			if s, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil {
-				e.Err = retryAfter(time.Duration(s) * time.Second)
-			}
-		case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
-			e.Kind = KindAuth
-		case res.StatusCode == http.StatusRequestTimeout || res.StatusCode == http.StatusGatewayTimeout:
-			e.Kind = KindTimeout
-		case res.StatusCode >= 500:
-			e.Kind = KindUnavailable
-		default:
-			e.Kind = KindBadRequest
-		}
-		return Response{}, e
+		return Response{}, statusError(res.StatusCode, providerMessage(raw), res.Header.Get("Retry-After"))
 	}
 
 	var wire oaResponse

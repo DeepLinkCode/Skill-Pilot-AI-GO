@@ -236,6 +236,20 @@
   });
   window.addEventListener("popstate", syncNav);
 
+  // AI providers: a chain slot autocompletes from the model list of the provider it selects.
+  document.addEventListener("change", function (e) {
+    var sel = e.target;
+    if (!sel || !sel.getAttribute || !sel.getAttribute("data-model-list")) return;
+    var input = document.getElementById(sel.getAttribute("data-model-list"));
+    if (input) input.setAttribute("list", "models-" + sel.value);
+  });
+  document.addEventListener("change", function (e) {
+    var sel = e.target;
+    if (!sel || sel.name !== "provider_id" || !sel.form || !sel.form.classList.contains("test-form")) return;
+    var input = sel.form.querySelector("[name=model]");
+    if (input) input.setAttribute("list", "models-" + sel.value);
+  });
+
   // Avatars: if a picture fails (no Gravatar, expired provider URL), reveal the initials.
   document.addEventListener("error", function (e) {
     var t = e.target;

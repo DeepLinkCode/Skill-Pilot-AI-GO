@@ -123,6 +123,10 @@ func (s *Server) Routes() http.Handler {
 			r.Post("/mentor/actions/{actionID}/reject", s.decideAction(false))
 			r.Get("/settings", s.settingsPage)
 			r.Post("/settings/simulate", s.setFailureMode)
+			r.Get("/settings/ai", s.aiSettingsPage)
+			r.Post("/settings/ai/providers", s.adminOnly(s.saveAIProvider))
+			r.Post("/settings/ai/providers/{providerID}/delete", s.adminOnly(s.deleteAIProvider))
+			r.Post("/settings/ai/chain", s.adminOnly(s.saveAIChain))
 			r.Post("/settings/demo-reset", s.resetDemo)
 
 			r.Get("/api/v1/profile", s.apiProfile)
@@ -138,6 +142,8 @@ func (s *Server) Routes() http.Handler {
 			r.Post("/api/v1/mentor", s.apiMentor)
 			r.Post("/steps/{stepID}/submit", s.submitAssignment)
 			r.Post("/library/{stepID}/guide", s.generateGuide)
+			r.Post("/settings/ai/providers/{providerID}/models", s.adminOnly(s.aiModels))
+			r.Post("/settings/ai/test", s.adminOnly(s.testAIModel))
 		})
 	})
 	return r
