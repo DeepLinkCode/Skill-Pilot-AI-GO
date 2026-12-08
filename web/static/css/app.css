@@ -572,3 +572,29 @@ label.check input { width: auto; }
 /* Profile picture over the initials; hidden again if it fails to load. */
 .avatar-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; background: var(--surface); }
 .avatar-img.failed { display: none; }
+
+/* Learning Library */
+.library { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.library-index ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.lib-item { display: flex; align-items: center; gap: .6rem; padding: .5rem .55rem; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; border: 1px solid transparent; }
+.lib-item:hover { background: var(--surface-2); }
+.lib-item.on { background: var(--accent-soft); border-color: var(--accent-line); }
+.lib-item .grow { display: grid; min-width: 0; }
+.lib-item small { font-size: var(--fs-xs); }
+.lib-item .step-pos { min-width: 26px; height: 26px; }
+.dot-status { width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); flex: none; }
+.dot-status.completed { background: var(--ok); }
+.dot-status.in_progress { background: var(--accent); }
+.dot-status.blocked { background: var(--bad); }
+.resources { list-style: none; margin: .25rem 0 0; padding: 0; display: grid; gap: .6rem; }
+.resources li { display: flex; gap: .7rem; align-items: flex-start; }
+.resources p { margin: .1rem 0 0; }
+.resources a { font-weight: 600; }
+.kind { flex: none; min-width: 5.6rem; text-align: center; font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .05em; font-weight: 650;
+  padding: .18rem .4rem; border-radius: 999px; border: 1px solid var(--border-2); color: var(--text-2); background: var(--surface-2); }
+.kind.tutorial, .kind.course { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.kind.practice { color: var(--ok); border-color: var(--ok-line); background: var(--ok-soft); }
+.kind.article { color: var(--warn-text); border-color: var(--warn-line); background: var(--warn-soft); }
+.row.between { justify-content: space-between; }
+.guide form { margin-top: .8rem; display: flex; gap: .6rem; align-items: center; }
+@media (max-width: 860px) { .library { grid-template-columns: minmax(0, 1fr); } .kind { min-width: 4.8rem; } }

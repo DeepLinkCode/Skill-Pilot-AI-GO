@@ -8,13 +8,39 @@ import (
 
 	"skillpilot/internal/apperr"
 	"skillpilot/internal/assignments"
+	"skillpilot/internal/library"
 	"skillpilot/internal/roadmap"
+	"skillpilot/internal/skills"
 )
 
 // Domain is the set of services the tools call. It is the same code the UI uses.
 type Domain struct {
 	Roadmaps    *roadmap.Service
 	Assignments *assignments.Evaluator
+	// Library and Graph are optional; without them get_learning_resources is not offered.
+	Library *library.Catalog
+	Graph   *skills.Graph
+}
+
+// ResourcesIn are the arguments of get_learning_resources.
+type ResourcesIn struct {
+	StepID int64 `json:"step_id"`
+}
+
+func (in *ResourcesIn) Validate() error {
+	if in.StepID < 0 {
+		return apperr.Invalid("step_id", "must be a step_id from get_progress, or 0 for the next step")
+	}
+	return nil
+}
+
+// ResourcesOut is the result of get_learning_resources.
+type ResourcesOut struct {
+	StepID    int64              `json:"step_id"`
+	Skill     string             `json:"skill"`
+	Resources []library.Resource `json:"resources"`
+	Note      string             `json:"note,omitempty"`
+	Library   string             `json:"library_url"`
 }
 
 // GapsOut is the result of analyze_skill_gaps.
@@ -204,17 +230,18 @@ func changesOut(s roadmap.Summary) *Changes {
 }
 
 const (
-	schemaNone     = `{"type":"object","properties":{},"additionalProperties":false}`
-	schemaReason   = `{"type":"object","properties":{"reason":{"type":"string","maxLength":200,"description":"Why the roadmap is (re)generated"}},"additionalProperties":false}`
-	schemaReplan   = `{"type":"object","properties":{"reason":{"type":"string","maxLength":200,"description":"Why the roadmap is replanned"}},"required":["reason"],"additionalProperties":false}`
-	schemaProgress = `{"type":"object","properties":{"include_steps":{"type":"boolean","description":"Include every step, not only the next one"}},"additionalProperties":false}`
-	schemaUpdate   = `{"type":"object","properties":{"step_id":{"type":"integer"},"status":{"type":"string","enum":["not_started","in_progress","completed","blocked","skipped"]},"note":{"type":"string","maxLength":300}},"required":["step_id","status"],"additionalProperties":false}`
-	schemaEval     = `{"type":"object","properties":{"step_id":{"type":"integer"},"submission":{"type":"string","description":"The learner's code or text, verbatim"}},"required":["step_id","submission"],"additionalProperties":false}`
+	schemaNone      = `{"type":"object","properties":{},"additionalProperties":false}`
+	schemaReason    = `{"type":"object","properties":{"reason":{"type":"string","maxLength":200,"description":"Why the roadmap is (re)generated"}},"additionalProperties":false}`
+	schemaReplan    = `{"type":"object","properties":{"reason":{"type":"string","maxLength":200,"description":"Why the roadmap is replanned"}},"required":["reason"],"additionalProperties":false}`
+	schemaProgress  = `{"type":"object","properties":{"include_steps":{"type":"boolean","description":"Include every step, not only the next one"}},"additionalProperties":false}`
+	schemaUpdate    = `{"type":"object","properties":{"step_id":{"type":"integer"},"status":{"type":"string","enum":["not_started","in_progress","completed","blocked","skipped"]},"note":{"type":"string","maxLength":300}},"required":["step_id","status"],"additionalProperties":false}`
+	schemaResources = `{"type":"object","properties":{"step_id":{"type":"integer","description":"A step_id from get_progress; 0 or omitted means the next step"}},"additionalProperties":false}`
+	schemaEval      = `{"type":"object","properties":{"step_id":{"type":"integer"},"submission":{"type":"string","description":"The learner's code or text, verbatim"}},"required":["step_id","submission"],"additionalProperties":false}`
 )
 
 // Tools builds the mentor's tool registry over the domain services.
 func Tools(d Domain) *Registry {
-	return NewRegistry(
+	tools := []Tool{
 		newTool("analyze_skill_gaps",
 			"Deterministic gap analysis of the user's skills against their active goal, using the skill graph. Returns coverage and unmet skills in learning order.",
 			schemaNone, false,
@@ -346,7 +373,32 @@ func Tools(d Domain) *Registry {
 			}
 			return Proposal{Needed: true, Summary: fmt.Sprintf("Replan: replace roadmap v%d with a new version (%s)", p.Version, in.Reason)}, nil
 		}),
-	)
+	}
+	if d.Library != nil && d.Graph != nil {
+		tools = append(tools, newTool("get_learning_resources",
+			"Curated, link-checked tutorials, docs and practice for a roadmap step (default: the next step). Recommend ONLY these links; never invent URLs.",
+			schemaResources, false,
+			func(ctx context.Context, uid int64, in ResourcesIn) (ResourcesOut, error) {
+				p, err := d.Roadmaps.Active(ctx, uid)
+				if err != nil {
+					return ResourcesOut{}, err
+				}
+				st, ok := p.Step(in.StepID)
+				if in.StepID == 0 {
+					st, ok = p.Next()
+				}
+				if !ok {
+					return ResourcesOut{}, apperr.ErrNotFound
+				}
+				res, from := d.Library.For(d.Graph, st.SkillID)
+				out := ResourcesOut{StepID: st.ID, Skill: st.SkillName, Resources: res, Library: fmt.Sprintf("/library?step=%d", st.ID)}
+				if from != "" {
+					out.Note = "no references specific to " + st.SkillName + "; these are for " + from
+				}
+				return out, nil
+			}))
+	}
+	return NewRegistry(tools...)
 }
 
 func statusLabel(s roadmap.Status) string { return strings.ReplaceAll(string(s), "_", " ") }

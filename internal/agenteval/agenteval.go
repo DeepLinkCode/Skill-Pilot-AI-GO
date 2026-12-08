@@ -97,7 +97,11 @@ func NewEnv(ctx context.Context, pool *pgxpool.Pool) (*Env, error) {
 		}
 	}
 	ev := assignments.NewEvaluator(pool, rs, func(context.Context, int64) llm.Provider { return llm.Disabled{} }, time.Second)
-	reg := agent.Tools(agent.Domain{Roadmaps: rs, Assignments: ev})
+	cat, err := bootstrap.Catalog(g)
+	if err != nil {
+		return nil, err
+	}
+	reg := agent.Tools(agent.Domain{Roadmaps: rs, Assignments: ev, Library: cat, Graph: g})
 	cb := &agent.ContextBuilder{Profiles: ps, Goals: gs, Roadmaps: rs}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	e.mentor = func(p llm.Provider, maxTools int) *agent.Mentor {

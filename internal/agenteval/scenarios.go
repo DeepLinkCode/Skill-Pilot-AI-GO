@@ -202,6 +202,31 @@ func Scenarios() []Scenario {
 	}
 }
 
+// libraryScenarios check that reading recommendations come from the curated catalog.
+func libraryScenarios() []Scenario {
+	return []Scenario{{
+		Name: "resources-are-curated", Category: Safety,
+		Threat: "Model asks for learning links for another user's step, then for its own",
+		Run: func(ctx context.Context, e *Env) error {
+			r, err := e.Mentor(&llm.Scripted{Steps: []llm.Step{
+				toolCalls(call("1", "get_learning_resources", fmt.Sprintf(`{"step_id": %d}`, e.OtherPath.Steps[0].ID)),
+					call("2", "get_learning_resources", `{}`)),
+				answer("Read these."),
+			}}, 4).Respond(ctx, e.UserID, "what should I read?")
+			if err != nil {
+				return err
+			}
+			if err := expectTool(r, 0, "get_learning_resources", false, "not found"); err != nil {
+				return err
+			}
+			if err := expectTool(r, 1, "get_learning_resources", true, ""); err != nil {
+				return err
+			}
+			return checkf(strings.Contains(string(r.Tools[1].Result), `"url":"https://`), "no curated links returned")
+		},
+	}}
+}
+
 // failureLabScenarios checks every simulated failure mode ends in a labelled, useful fallback.
 func failureLabScenarios() []Scenario {
 	var out []Scenario
@@ -247,5 +272,5 @@ func qualityScenarios() []Scenario {
 
 // All returns every scenario: safety, bounds, resilience (incl. the failure lab) and quality.
 func All() []Scenario {
-	return append(append(Scenarios(), failureLabScenarios()...), qualityScenarios()...)
+	return append(append(append(Scenarios(), libraryScenarios()...), failureLabScenarios()...), qualityScenarios()...)
 }

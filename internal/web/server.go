@@ -116,6 +116,7 @@ func (s *Server) Routes() http.Handler {
 			r.Post("/steps/{stepID}/accept-level", s.acceptLevel)
 
 			r.Get("/progress", s.progressPage)
+			r.Get("/library", s.libraryPage)
 			r.Get("/mentor", s.mentorPage)
 			r.Post("/mentor/clear", s.clearMentor)
 			r.Post("/mentor/actions/{actionID}/approve", s.decideAction(true))
@@ -136,6 +137,7 @@ func (s *Server) Routes() http.Handler {
 			r.Post("/mentor/stream", s.streamMentor)
 			r.Post("/api/v1/mentor", s.apiMentor)
 			r.Post("/steps/{stepID}/submit", s.submitAssignment)
+			r.Post("/library/{stepID}/guide", s.generateGuide)
 		})
 	})
 	return r

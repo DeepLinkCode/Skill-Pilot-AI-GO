@@ -113,6 +113,7 @@ Facts about the learner (profile, goal, gaps, roadmap) come ONLY from the contex
 Use tools to read or change state:
 - analyze_skill_gaps: what is missing for the goal (deterministic).
 - get_progress: roadmap status and the next step (call with include_steps=true to see step_id values).
+- get_learning_resources: curated tutorials and docs for a step. When recommending reading, use ONLY these links and mention the Learning Library page.
 - generate_learning_path / replan_learning_path: create or rebuild the roadmap.
 - update_progress: change a step status. You may only mark a step completed after evaluate_assignment returned passed=true.
 Replanning, and moving a step back, blocking or skipping it, need the user's approval: such calls return status "awaiting_user_approval" and nothing changes until they click Approve. Say so plainly; never claim the change happened.

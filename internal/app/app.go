@@ -12,9 +12,11 @@ import (
 	"skillpilot/internal/agent"
 	"skillpilot/internal/assignments"
 	"skillpilot/internal/auth"
+	"skillpilot/internal/bootstrap"
 	"skillpilot/internal/config"
 	"skillpilot/internal/export"
 	"skillpilot/internal/goals"
+	"skillpilot/internal/library"
 	"skillpilot/internal/llm"
 	"skillpilot/internal/profile"
 	"skillpilot/internal/roadmap"
@@ -34,6 +36,7 @@ type App struct {
 	Assignments *assignments.Evaluator
 	Mentor      *agent.Mentor
 	Importer    *skillimport.Matcher
+	Library     *library.Guides
 	Shares      *export.Shares
 	Provider    llm.Provider
 	Auth        *auth.Store
@@ -55,8 +58,13 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, g *skills.Grap
 	a.Goals = goals.NewStore(pool, g)
 	a.Roadmaps = roadmap.NewService(pool, g, a.Profiles, a.Goals)
 	a.Importer = skillimport.NewMatcher(g)
+	catalog, err := bootstrap.Catalog(g)
+	if err != nil {
+		panic(err) // embedded seed data is validated by tests; a bad build must not start
+	}
+	a.Library = library.NewGuides(pool, catalog, g, a.ProviderFor, cfg.LLM.Timeout*2, log)
 	a.Assignments = assignments.NewEvaluator(pool, a.Roadmaps, a.ProviderFor, cfg.LLM.Timeout*2)
-	tools := agent.Tools(agent.Domain{Roadmaps: a.Roadmaps, Assignments: a.Assignments})
+	tools := agent.Tools(agent.Domain{Roadmaps: a.Roadmaps, Assignments: a.Assignments, Library: a.Library.Catalog(), Graph: g})
 	cb := &agent.ContextBuilder{Profiles: a.Profiles, Goals: a.Goals, Roadmaps: a.Roadmaps}
 	a.Mentor = agent.NewMentor(pool, tools, cb, a.ProviderFor,
 		agent.Config{MaxToolCalls: cfg.AgentMaxToolCalls, Budget: cfg.LLM.Timeout * 3}, log)

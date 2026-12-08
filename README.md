@@ -17,14 +17,15 @@ It still works when no LLM is available.
 | **Gap analysis** | *Skill Intelligence* | Pure Go `gaps.Analyze` over the skill graph: met / below target / missing, plus **implied prerequisite** gaps. Adding, removing or retargeting a requirement recalculates immediately. Includes an SVG **skill radar** and a dependency map by stage. |
 | **Learning path** | *Learning Roadmap* | Topological ordering on curated prerequisites. Each step has objectives, estimated hours, a rubric assignment and completion criteria. Steps can be reordered (prerequisite order is enforced). Export to **Markdown** or **iCalendar** (paced by weekly hours), or share a revocable **read-only link**. |
 | **Progress check** | *Roadmap*, *Progress*, *Overview* | State machine (not started / in progress / completed / blocked / skipped) with prerequisite gating, a "next step" recommendation and an event log. Changing the goal creates a **new roadmap version**: completed work is carried over, and the app shows what was kept, added, dropped and preserved. |
-| **Agent feature** | *AI Mentor* | One bounded tool-calling agent with 6 typed Go tools. It writes coding challenges, evaluates pasted code against rubrics, updates progress and replans. It **streams its real progress**, shows a **timeline** of every model call, retry and tool, and asks for **approval** before replanning or resetting steps. On LLM failure you get a clearly labelled deterministic fallback, and the **Failure lab** reproduces six failure modes on demand. |
+| **Agent feature** | *AI Mentor* | One bounded tool-calling agent with 7 typed Go tools. It writes coding challenges, evaluates pasted code against rubrics, updates progress and replans. It **streams its real progress**, shows a **timeline** of every model call, retry and tool, and asks for **approval** before replanning or resetting steps. On LLM failure you get a clearly labelled deterministic fallback, and the **Failure lab** reproduces six failure modes on demand. |
 
 ### Beyond the brief
 
 | | |
 |---|---|
 | **Failure lab** | *Settings*: provider down, timeout, 429, bad key, invalid output, or a drop mid-loop after a real tool call. Each runs the real error path. |
-| **Agent eval suite** | `go run ./cmd/agenteval`: 17 scripted adversarial scenarios (prompt injection, foreign IDs, smuggled `user_id`, unknown tools, floods, loops, every failure mode). Keyless and deterministic; see [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md). |
+| **Learning Library** | *Learning Library*: for every milestone, curated, link-checked tutorials, docs and practice (`seeds/resources.json`, 80 links across 29 skills), plus a saved **study guide** written by the AI from those links only (key concepts, ordered plan, pitfalls, warm-up). The mentor's `get_learning_resources` tool recommends the same vetted links. With no AI, the guide is assembled from the curated list and labelled. |
+| **Agent eval suite** | `go run ./cmd/agenteval`: 18 scripted adversarial scenarios (prompt injection, foreign IDs, smuggled `user_id`, unknown tools, floods, loops, every failure mode). Keyless and deterministic; see [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md). |
 | **Human in the loop** | Replans, skips and resets proposed by the model wait for *Approve*; approval runs the same validated tool once. |
 | **Observability** | A per-turn trace (model, attempt, fallback model, tool, fallback) is stored with each run and drawn as an SVG timeline. |
 | **Quality gate** | CI runs gofmt, a templ drift check, vet, staticcheck, `go test -race` against PostgreSQL, the scorecard and the worklog check. |
@@ -140,11 +141,14 @@ internal/
   roadmap             pure Plan/Replan + versioned persistence + state machine
   assignments         rubric evaluation: validated LLM JSON or heuristic
   llm                 Provider interface, OpenAI-compatible adapter, Disabled/Failing/Scripted
-  agent               typed tool registry, bounded mentor loop, intent fallback
+  agent               typed tool registry, bounded mentor loop, intent fallback, approvals, traces
+  agenteval           scripted adversarial scenarios (also `cmd/agenteval`)
+  library             curated references per skill + cached AI study guides with fallback
+  skillimport · export  CV/go.mod skill matching · Markdown/iCalendar export and share links
   app                 wiring
   web, web/views      chi routes, auth/proxy/rate-limit middleware, handlers, Templ components
-migrations/           001 profiles/skills/goals · 002 roadmaps/progress · 003 assignments/agent · 004 auth/theme
-seeds/                taxonomy.json (extensions + prerequisite edges) · goals.json (templates)
+migrations/           001 profiles/skills/goals · 002 roadmaps/progress · 003 assignments/agent · 004 auth/theme · 005–011 failure lab, traces, approvals, shares, avatars, study guides
+seeds/                taxonomy.json (extensions + prerequisite edges) · goals.json (templates) · resources.json (Learning Library)
 ```
 
 ```mermaid
@@ -233,6 +237,8 @@ The timed script, with narration and a pre-submission checklist, is in [docs/DEM
 6. **Failure**: *Settings → Failure lab → Fails mid-loop* → ask again → labelled fallback that keeps the executed tool.
 
 ## Known limitations
+
+- Learning Library links are a curated, hand-checked list (`pwsh scripts/check-resources.ps1` verifies every URL). The AI writes study guides but can only cite those links, so skills without a list fall back to their category's references.
 
 - Evaluations never run code. The heuristic looks for rubric evidence keywords; the LLM review judges only the text. The UI says so on every evaluation.
 - Prerequisite edges and goal templates are curated by hand, and partial. They're transparent starting points, not an industry standard.

@@ -486,3 +486,36 @@ func TestMentorStreamSendsProgressThenReply(t *testing.T) {
 		t.Fatalf("validation errors arrive as an error event: %d %s", res.StatusCode, body)
 	}
 }
+
+func TestLearningLibraryGuideWithLLMThenFallback(t *testing.T) {
+	p := &llm.Scripted{Steps: []llm.Step{{Response: llm.Response{Model: "scripted", Content: `{"overview":"Get fluent in Go.","concepts":["Slices and maps"],` +
+		`"plan":["Do the tour [1]"],"pitfalls":["Ignoring errors"],"practice":"Count words.","references":[1]}`}}}}
+	srv, _ := newServer(t, p)
+	c := newClient(t, srv)
+	c.do(http.MethodPost, "/demo", url.Values{}, false)
+
+	res, body := c.get("/library")
+	expect(t, res, body, 200, "No roadmap yet")
+	c.post("/roadmap/build", url.Values{})
+	res, body = c.get("/library")
+	expect(t, res, body, 200, "Learning Library", "Your milestones", "A Tour of Go", `target="_blank" rel="noopener noreferrer"`, "Write my study guide")
+	step := regexp.MustCompile(`/library/(\d+)/guide`).FindStringSubmatch(body)
+	if step == nil {
+		t.Fatal("no guide form")
+	}
+
+	res, body = c.post("/library/"+step[1]+"/guide", url.Values{})
+	expect(t, res, body, 200, "AI · scripted", "Get fluent in Go.", "Do the tour (", "Rewrite guide")
+	// Cached: shown on the page without calling the model again (the script is exhausted).
+	res, body = c.get("/library?step=" + step[1])
+	expect(t, res, body, 200, "Get fluent in Go.", ">guide<")
+
+	// Rewriting with the provider exhausted falls back to the labelled curated guide.
+	res, body = c.post("/library/"+step[1]+"/guide", url.Values{"refresh": {"true"}})
+	expect(t, res, body, 200, "Curated (no AI)", "assembled by SkillPilot from the curated references")
+
+	res, _ = c.post("/library/999999/guide", url.Values{})
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("a foreign or unknown step must be 404, got %d", res.StatusCode)
+	}
+}

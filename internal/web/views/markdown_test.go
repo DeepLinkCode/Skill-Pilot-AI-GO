@@ -31,3 +31,18 @@ func TestRenderMarkdownEscapesHTML(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownLinksAreSafe(t *testing.T) {
+	cases := map[string]string{
+		"Read [Effective Go](https://go.dev/doc/effective_go) first": `Read <a href="https://go.dev/doc/effective_go" target="_blank" rel="noopener noreferrer">Effective Go</a> first`,
+		"[x](javascript:alert(1))":                                   "[x](javascript:alert(1))",
+		"[x](http://insecure.example)":                               "[x](http://insecure.example)",
+		`[<b>](https://a.example/"onmouseover=x)`:                    `<a href="https://a.example/%22onmouseover=x" target="_blank" rel="noopener noreferrer">&lt;b&gt;</a>`,
+		"**[Bold](https://a.example/p?q=1&r=2)**":                    `<strong><a href="https://a.example/p?q=1&amp;r=2" target="_blank" rel="noopener noreferrer">Bold</a></strong>`,
+	}
+	for in, want := range cases {
+		if got := renderMarkdown(in); got != "<p>"+want+"</p>" {
+			t.Errorf("%s\n got %s\nwant <p>%s</p>", in, got, want)
+		}
+	}
+}

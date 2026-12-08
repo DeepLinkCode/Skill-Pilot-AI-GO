@@ -4,6 +4,7 @@ package views
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -83,6 +84,7 @@ var nav = []navItem{
 	{"intel", "Skill Intelligence", "/intel", "⬡"},
 	{"roadmap", "Learning Roadmap", "/roadmap", "➜"},
 	{"mentor", "AI Mentor", "/mentor", "✦"},
+	{"library", "Learning Library", "/library", "❖"},
 	{"progress", "Progress", "/progress", "▤"},
 	{"settings", "Settings", "/settings", "⚙"},
 }
@@ -443,3 +445,12 @@ func proposalLabel(status string) string {
 
 // statusText is a step status for display ("in_progress" -> "in progress").
 func statusText(s roadmap.Status) string { return strings.ReplaceAll(string(s), "_", " ") }
+
+// hostOf returns a URL's host without "www." for display next to external links.
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(u.Hostname(), "www.")
+}

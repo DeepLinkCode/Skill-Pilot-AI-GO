@@ -9,6 +9,7 @@ import (
 
 	skillpilot "skillpilot"
 	"skillpilot/internal/goals"
+	"skillpilot/internal/library"
 	"skillpilot/internal/skills"
 )
 
@@ -19,6 +20,15 @@ func Graph() (*skills.Graph, error) {
 		return nil, err
 	}
 	return skills.Parse(skillpilot.SkillsJSON, ext)
+}
+
+// Catalog parses the curated Learning Library references, validated against g.
+func Catalog(g *skills.Graph) (*library.Catalog, error) {
+	data, err := skillpilot.Seeds.ReadFile("seeds/resources.json")
+	if err != nil {
+		return nil, err
+	}
+	return library.Parse(data, g)
 }
 
 // ReferenceData validates the embedded seeds, imports the taxonomy and goal

@@ -6,6 +6,7 @@ import (
 	"skillpilot/internal/export"
 	"skillpilot/internal/gaps"
 	"skillpilot/internal/goals"
+	"skillpilot/internal/library"
 	"skillpilot/internal/profile"
 	"skillpilot/internal/roadmap"
 	"skillpilot/internal/skillimport"
@@ -92,6 +93,22 @@ type MentorData struct {
 	Messages []agent.Message
 	Next     *roadmap.Step
 	AI       AIStatus
+}
+
+// LibraryData feeds the Learning Library page.
+type LibraryData struct {
+	Path     *roadmap.Path
+	Items    []LibraryItem
+	Selected *LibraryItem
+	Guide    *library.Guide
+}
+
+// LibraryItem is one roadmap milestone with its curated references.
+type LibraryItem struct {
+	Step         roadmap.Step
+	Resources    []library.Resource
+	FromCategory string
+	HasGuide     bool
 }
 
 // ProgressData feeds the progress page.

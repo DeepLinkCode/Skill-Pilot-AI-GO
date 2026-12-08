@@ -4,6 +4,8 @@ import (
 	"context"
 	"html"
 	"io"
+	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -133,7 +135,7 @@ func inline(s string) string {
 		if i%2 == 1 {
 			p = "`" + p
 		}
-		b.WriteString(emphasis(html.EscapeString(p)))
+		b.WriteString(links(emphasis(html.EscapeString(p))))
 	}
 	return b.String()
 }
@@ -164,4 +166,19 @@ func wrapPairs(s, delim, open, close string) string {
 		b.WriteString(s[:i] + open + rest[:j] + close)
 		s = rest[j+len(delim):]
 	}
+}
+
+// mdLink matches [text](https://...) after HTML escaping. Only https links are turned into
+// anchors (opened in a new tab, without referrer); anything else stays literal text.
+var mdLink = regexp.MustCompile(`\[([^\[\]]{1,200})\]\((https://[^\s()<>"]+)\)`)
+
+func links(s string) string {
+	return mdLink.ReplaceAllStringFunc(s, func(m string) string {
+		g := mdLink.FindStringSubmatch(m)
+		u, err := url.Parse(html.UnescapeString(g[2]))
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return m
+		}
+		return `<a href="` + html.EscapeString(u.String()) + `" target="_blank" rel="noopener noreferrer">` + g[1] + `</a>`
+	})
 }

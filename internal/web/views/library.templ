@@ -1,0 +1,149 @@
+package views
+
+import "skillpilot/internal/library"
+import "skillpilot/internal/roadmap"
+
+templ LibraryPage(c Chrome, d LibraryData) {
+	@Layout(c) {
+		@PageHead("Learning Library", "Hand-picked tutorials, docs and practice for every milestone on your roadmap, plus an AI study guide you can come back to.")
+		if d.Path == nil {
+			@Empty("No roadmap yet", "Generate a roadmap and your library fills with references for each milestone.") {
+				<a class="btn primary" href="/roadmap">Open roadmap</a>
+			}
+		} else {
+			<section class="library">
+				<nav class="card library-index" aria-label="Milestones">
+					<h2 class="card-title">Your milestones</h2>
+					<ol>
+						for _, it := range d.Items {
+							<li>
+								<a href={ templ.SafeURL("/library?step=" + i64(it.Step.ID)) } class={ "lib-item", templ.KV("on", d.Selected != nil && d.Selected.Step.ID == it.Step.ID) }
+									aria-current={ ariaCurrent(d.Selected != nil && d.Selected.Step.ID == it.Step.ID) }>
+									<span class="step-pos small">{ itoa(it.Step.Position) }</span>
+									<span class="grow">
+										<strong>{ it.Step.SkillName }</strong>
+										<small class="muted">{ it.Step.FromLevel.String() } → { it.Step.TargetLevel.String() } · { itoa(len(it.Resources)) } refs</small>
+									</span>
+									<span class={ "dot-status", string(it.Step.Status) } title={ it.Step.Status.Label() }></span>
+									if it.HasGuide {
+										<span class="tag" title="Study guide saved">guide</span>
+									}
+								</a>
+							</li>
+						}
+					</ol>
+				</nav>
+				if d.Selected != nil {
+					<div class="stack">
+						<article class="card">
+							<p class="eyebrow">Milestone { itoa(d.Selected.Step.Position) } · { d.Selected.Step.Status.Label() }</p>
+							<h2>{ d.Selected.Step.Title }</h2>
+							<p class="muted">{ d.Selected.Step.Description }</p>
+							<p class="small"><a class="link" href={ templ.SafeURL("/roadmap#step-" + i64(d.Selected.Step.ID)) }>Assignment: { d.Selected.Step.Assignment.Title } →</a></p>
+							<h3 class="section-title">References</h3>
+							if d.Selected.FromCategory != "" {
+								<p class="small muted">No references specific to { d.Selected.Step.SkillName } yet; showing { d.Selected.FromCategory } references.</p>
+							}
+							@ResourceList(d.Selected.Resources)
+						</article>
+						@GuidePanel(d.Selected.Step, d.Guide)
+					</div>
+				}
+			</section>
+		}
+	}
+}
+
+templ ResourceList(rs []library.Resource) {
+	if len(rs) == 0 {
+		<p class="small muted">No curated references for this skill yet. Ask the AI Mentor for a starting point.</p>
+	} else {
+		<ul class="resources">
+			for _, r := range rs {
+				<li>
+					<span class={ "kind", r.Kind }>{ r.Kind }</span>
+					<div>
+						<a href={ templ.SafeURL(r.URL) } target="_blank" rel="noopener noreferrer">{ r.Title } ↗</a>
+						<p class="small muted">{ r.Note } · { hostOf(r.URL) }</p>
+					</div>
+				</li>
+			}
+		</ul>
+	}
+}
+
+// GuidePanel shows the milestone's study guide, or a button that writes one.
+templ GuidePanel(st roadmap.Step, g *library.Guide) {
+	<article class="card guide" id="guide">
+		<div class="row between">
+			<h2 class="card-title">Study guide</h2>
+			if g != nil {
+				if g.Source == library.SourceLLM {
+					<span class="tag ai" title={ g.Model }>AI · { g.Model }</span>
+				} else {
+					<span class="tag fallback">Curated (no AI)</span>
+				}
+			}
+		</div>
+		if g == nil {
+			<p class="muted">A short plan for this milestone: key concepts, an ordered study path through the references above, common pitfalls and a warm-up exercise. Saved so you can return to it any time.</p>
+			@guideButton(st, "Write my study guide", false)
+		} else {
+			if g.Notice != "" {
+				<p class="msg-notice">{ g.Notice }</p>
+			}
+			<p>{ g.Overview }</p>
+			<div class="grid g2">
+				<div>
+					<h3 class="section-title">Key concepts</h3>
+					<ul class="bullets">
+						for _, x := range g.Concepts {
+							<li>{ x }</li>
+						}
+					</ul>
+				</div>
+				<div>
+					<h3 class="section-title">Study plan</h3>
+					<ol class="bullets">
+						for _, x := range g.Plan {
+							<li>{ x }</li>
+						}
+					</ol>
+				</div>
+			</div>
+			if len(g.Pitfalls) > 0 {
+				<h3 class="section-title">Watch out for</h3>
+				<ul class="bullets">
+					for _, x := range g.Pitfalls {
+						<li>{ x }</li>
+					}
+				</ul>
+			}
+			if g.Practice != "" {
+				<h3 class="section-title">Warm-up exercise</h3>
+				<p>{ g.Practice }</p>
+			}
+			if len(g.Resources) > 0 {
+				<h3 class="section-title">Read in this order</h3>
+				<ol class="bullets">
+					for _, r := range g.Resources {
+						<li><a href={ templ.SafeURL(r.URL) } target="_blank" rel="noopener noreferrer">{ r.Title } ↗</a></li>
+					}
+				</ol>
+			}
+			<p class="small muted">Saved { when(g.CreatedAt) }. Links come only from SkillPilot's checked list, never from the model.</p>
+			@guideButton(st, "Rewrite guide", true)
+		}
+	</article>
+}
+
+templ guideButton(st roadmap.Step, label string, refresh bool) {
+	<form method="post" action={ templ.SafeURL("/library/" + i64(st.ID) + "/guide") } hx-post={ "/library/" + i64(st.ID) + "/guide" }
+		hx-target="#guide" hx-swap="outerHTML" hx-disabled-elt="find button">
+		if refresh {
+			<input type="hidden" name="refresh" value="true"/>
+		}
+		<button class={ "btn", templ.KV("primary", !refresh), templ.KV("ghost small", refresh) } type="submit">{ label }</button>
+		<span class="htmx-indicator small muted">Writing your guide…</span>
+	</form>
+}

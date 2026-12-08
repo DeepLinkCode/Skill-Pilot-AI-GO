@@ -391,3 +391,35 @@ func TestStatsCountAnswersWithoutTools(t *testing.T) {
 		t.Fatalf("a reply without tools must still be counted: %+v %v", st, err)
 	}
 }
+
+func TestLearningResourcesToolReturnsOnlyCuratedLinks(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	g, _ := bootstrap.Graph()
+	cat, err := bootstrap.Catalog(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := agent.Tools(agent.Domain{Roadmaps: e.roadmaps, Library: cat, Graph: g})
+	out, err := reg.Execute(ctx, e.userID, "get_learning_resources", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := out.(agent.ResourcesOut)
+	next, _ := e.path.Next()
+	if res.StepID != next.ID || len(res.Resources) == 0 || !strings.HasPrefix(res.Library, "/library?step=") {
+		t.Fatalf("resources for the next step: %+v", res)
+	}
+	for _, r := range res.Resources {
+		if !strings.HasPrefix(r.URL, "https://") {
+			t.Fatalf("only vetted https links: %+v", r)
+		}
+	}
+	other := setup(t)
+	if _, err := reg.Execute(ctx, e.userID, "get_learning_resources", json.RawMessage(fmt.Sprintf(`{"step_id": %d}`, other.path.Steps[0].ID+1000))); !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("unknown or foreign step must be not found: %v", err)
+	}
+	if _, err := reg.Execute(ctx, e.userID, "get_learning_resources", json.RawMessage(`{"url": "https://evil"}`)); !errors.Is(err, agent.ErrBadArguments) {
+		t.Fatalf("extra arguments must be rejected: %v", err)
+	}
+}
