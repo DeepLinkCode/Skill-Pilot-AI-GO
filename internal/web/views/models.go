@@ -3,6 +3,7 @@ package views
 import (
 	"skillpilot/internal/agent"
 	"skillpilot/internal/assignments"
+	"skillpilot/internal/export"
 	"skillpilot/internal/gaps"
 	"skillpilot/internal/goals"
 	"skillpilot/internal/profile"
@@ -65,6 +66,13 @@ type RoadmapData struct {
 	Levels  map[int]skills.Level
 	Error   string
 	History []roadmap.Path
+	Share   export.Share
+}
+
+// SharedData feeds the public, read-only roadmap page.
+type SharedData struct {
+	Path  roadmap.Path
+	Owner string // empty unless the owner chose to show their name
 }
 
 // StepData feeds a single step card.

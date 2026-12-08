@@ -58,6 +58,9 @@ func (s *Server) Routes() http.Handler {
 	r.Handle("/static/*", cacheStatic(http.StripPrefix("/static/", http.FileServerFS(s.static))))
 	r.Get("/healthz", s.health)
 
+	// Public, read-only shared roadmaps. No session is loaded: the token alone grants access.
+	r.With(timeoutCtx(10*time.Second), noStore, noIndex, s.limit(s.loginLimit)).Get("/share/{token}", s.sharedRoadmap)
+
 	r.Group(func(r chi.Router) {
 		r.Use(timeoutCtx(20 * time.Second))
 		r.Use(s.sessions.load)
@@ -104,6 +107,10 @@ func (s *Server) Routes() http.Handler {
 
 			r.Get("/roadmap", s.roadmapPage)
 			r.Post("/roadmap/build", s.buildRoadmap)
+			r.Get("/roadmap/export.md", s.exportMarkdown)
+			r.Get("/roadmap/export.ics", s.exportICS)
+			r.Post("/roadmap/share", s.createShare)
+			r.Post("/roadmap/share/revoke", s.revokeShare)
 			r.Post("/steps/{stepID}/status", s.stepStatus)
 			r.Post("/steps/{stepID}/move", s.moveStep)
 			r.Post("/steps/{stepID}/accept-level", s.acceptLevel)

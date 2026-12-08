@@ -1,6 +1,7 @@
 package views
 
 import "skillpilot/internal/roadmap"
+import "skillpilot/internal/export"
 import "skillpilot/internal/assignments"
 
 templ RoadmapPage(c Chrome, d RoadmapData) {
@@ -45,6 +46,17 @@ templ RoadmapPage(c Chrome, d RoadmapData) {
 				if d.Path.Version > 1 && !d.Path.Summary.Empty() {
 					@ChangeSummary(d.Path.Summary)
 				}
+			</section>
+			<section class="card export-bar">
+				<div>
+					<h2 class="card-title">Take it with you</h2>
+					<p class="small muted">Download the plan, add it to your calendar (paced at your hours per week), or share a read-only link.</p>
+				</div>
+				<div class="row wrap">
+					<a class="btn small" href="/roadmap/export.md" download hx-boost="false">Markdown</a>
+					<a class="btn small" href="/roadmap/export.ics" download hx-boost="false">Calendar (.ics)</a>
+				</div>
+				@ShareCard(d.Share, "")
 			</section>
 			{{ next, hasNext := d.Path.Next() }}
 			<ol class="timeline">
@@ -265,4 +277,80 @@ templ EvaluationView(ev assignments.Evaluation, st roadmap.Step) {
 			</form>
 		}
 	</div>
+}
+
+// ShareCard manages the read-only share link. link is set only right after creation.
+templ ShareCard(sh export.Share, link string) {
+	<div id="share-card" class="share-card">
+		if link != "" {
+			<label>
+				Your link (shown once; copy it now)
+				<input type="text" readonly value={ link } class="share-link" aria-label="Share link"/>
+			</label>
+		}
+		if sh.Active {
+			<p class="small muted">
+				A share link is active
+				if sh.ShowName {
+					and shows your display name.
+				} else {
+					(anonymous).
+				}
+				It shows your goal and milestones only: no skills, submissions or chat.
+			</p>
+			<div class="row wrap">
+				<form method="post" action="/roadmap/share" hx-post="/roadmap/share" hx-target="#share-card" hx-swap="outerHTML">
+					<button class="btn ghost small" type="submit">New link</button>
+				</form>
+				<form method="post" action="/roadmap/share/revoke" hx-post="/roadmap/share/revoke" hx-target="#share-card" hx-swap="outerHTML">
+					<button class="btn ghost small danger" type="submit">Revoke</button>
+				</form>
+			</div>
+		} else {
+			<form class="row wrap" method="post" action="/roadmap/share" hx-post="/roadmap/share" hx-target="#share-card" hx-swap="outerHTML">
+				<label class="check"><input type="checkbox" name="show_name"/> Show my display name</label>
+				<button class="btn small" type="submit">Create share link</button>
+			</form>
+		}
+	</div>
+}
+
+// SharedRoadmap is the public, read-only view of someone's active roadmap.
+templ SharedRoadmap(theme string, d SharedData) {
+	<!DOCTYPE html>
+	<html lang="en" data-theme={ themeAttr(theme) }>
+		<head>
+			@Head("Shared roadmap", theme)
+		</head>
+		<body class="shared-page">
+			<main class="shared-shell">
+				{{ s := d.Path.Stats() }}
+				<header class="shared-head">
+					<a class="brand" href="/"><img class="brand-mark" src="/static/img/logo.svg" alt="" width="34" height="34"/> <span><strong>SkillPilot</strong> <em>AI</em></span></a>
+					<p class="eyebrow">
+						if d.Owner != "" {
+							{ d.Owner }'s learning roadmap
+						} else {
+							A shared learning roadmap
+						}
+					</p>
+					<h1>{ d.Path.GoalTitle }</h1>
+					<p class="muted">{ itoa(s.Completed) } of { itoa(s.Total) } milestones · { pct(s.Percent) } · version { itoa(d.Path.Version) }</p>
+					@Meter(s.Percent, "roadmap progress")
+				</header>
+				<ol class="shared-steps">
+					for _, st := range d.Path.Steps {
+						<li class={ "shared-step", string(st.Status) }>
+							<span class="tag">{ statusText(st.Status) }</span>
+							<div>
+								<strong>{ st.Title }</strong>
+								<p class="small muted">{ st.SkillName } · { st.FromLevel.String() } → { st.TargetLevel.String() } · ~{ itoa(st.EstimatedHours) } h</p>
+							</div>
+						</li>
+					}
+				</ol>
+				<p class="small muted center">Read-only view. Progress is tracked and verified in SkillPilot AI; completions require a passing assignment review.</p>
+			</main>
+		</body>
+	</html>
 }

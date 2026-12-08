@@ -439,3 +439,6 @@ func proposalLabel(status string) string {
 	}
 	return "Expired"
 }
+
+// statusText is a step status for display ("in_progress" -> "in progress").
+func statusText(s roadmap.Status) string { return strings.ReplaceAll(string(s), "_", " ") }

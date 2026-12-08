@@ -397,3 +397,56 @@ func TestSkillImportPreviewAndConfirm(t *testing.T) {
 		t.Fatalf("an invalid level must reject the whole batch, got %d", res.StatusCode)
 	}
 }
+
+func TestExportAndShareLinks(t *testing.T) {
+	srv, _ := newServer(t, llm.Disabled{})
+	c := newClient(t, srv)
+	c.do(http.MethodPost, "/demo", url.Values{}, false)
+	c.post("/roadmap/build", url.Values{})
+
+	res, body := c.get("/roadmap/export.md")
+	expect(t, res, body, 200, "# Learning roadmap:", "## 1. [ ]")
+	if !strings.HasPrefix(res.Header.Get("Content-Type"), "text/markdown") || !strings.Contains(res.Header.Get("Content-Disposition"), "attachment") {
+		t.Fatalf("markdown headers: %v", res.Header)
+	}
+	res, body = c.get("/roadmap/export.ics")
+	expect(t, res, body, 200, "BEGIN:VCALENDAR", "BEGIN:VEVENT", "DTSTART;VALUE=DATE:")
+
+	res, body = c.post("/roadmap/share", url.Values{})
+	expect(t, res, body, 200, "/share/", "A share link is active")
+	link := regexp.MustCompile(`/share/[A-Za-z0-9_-]{43}`).FindString(body)
+	if link == "" {
+		t.Fatal("no share link shown")
+	}
+
+	anon := newClient(t, srv)
+	res, body = anon.get(link)
+	expect(t, res, body, 200, "A shared learning roadmap", "milestones")
+	if strings.Contains(body, "Alex Rivera") || strings.Contains(body, "/settings") || strings.Contains(body, "PHP") {
+		t.Fatal("public page must not expose the profile, skills or app navigation")
+	}
+	if res.Header.Get("X-Robots-Tag") == "" || res.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("share page must not be indexed or leak the token: %v", res.Header)
+	}
+	res, _ = anon.get("/share/" + strings.Repeat("A", 43))
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown token: %d", res.StatusCode)
+	}
+
+	res, body = c.post("/roadmap/share", url.Values{"show_name": {"on"}})
+	newLink := regexp.MustCompile(`/share/[A-Za-z0-9_-]{43}`).FindString(body)
+	if res.StatusCode != 200 || newLink == link {
+		t.Fatal("a new link must replace the old one")
+	}
+	if res, _ = anon.get(link); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("the replaced link must stop working: %d", res.StatusCode)
+	}
+	_, body = anon.get(newLink)
+	if !strings.Contains(body, "Alex Rivera (demo)") {
+		t.Fatal("opt-in display name missing")
+	}
+	c.post("/roadmap/share/revoke", url.Values{})
+	if res, _ = anon.get(newLink); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("revoked link must stop working: %d", res.StatusCode)
+	}
+}

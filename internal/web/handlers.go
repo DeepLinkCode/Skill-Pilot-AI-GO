@@ -358,6 +358,9 @@ func (s *Server) roadmapData(r *http.Request) (views.Chrome, views.RoadmapData, 
 	if d.Evals, err = s.Assignments.LatestByStep(ctx, c.User.ID); err != nil {
 		return c, d, err
 	}
+	if d.Share, err = s.Shares.Get(ctx, c.User.ID); err != nil {
+		return c, d, err
+	}
 	d.Levels, err = s.Profiles.Levels(ctx, c.User.ID)
 	return c, d, err
 }

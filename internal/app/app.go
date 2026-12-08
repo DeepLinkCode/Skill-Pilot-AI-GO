@@ -13,6 +13,7 @@ import (
 	"skillpilot/internal/assignments"
 	"skillpilot/internal/auth"
 	"skillpilot/internal/config"
+	"skillpilot/internal/export"
 	"skillpilot/internal/goals"
 	"skillpilot/internal/llm"
 	"skillpilot/internal/profile"
@@ -33,6 +34,7 @@ type App struct {
 	Assignments *assignments.Evaluator
 	Mentor      *agent.Mentor
 	Importer    *skillimport.Matcher
+	Shares      *export.Shares
 	Provider    llm.Provider
 	Auth        *auth.Store
 	// OIDC is nil when Config.Auth.Mode is local (development without an identity provider).
@@ -45,6 +47,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, g *skills.Grap
 	a := &App{Config: cfg, Log: log, Pool: pool, Graph: g, Provider: base}
 	a.Profiles = profile.NewStore(pool, g)
 	a.Auth = auth.NewStore(pool, cfg.SessionSecret)
+	a.Shares = export.NewShares(pool, cfg.SessionSecret)
 	if cfg.Auth.Mode == config.AuthAuth0 {
 		a.OIDC = auth.NewOIDC(auth.OIDCConfig{Issuer: cfg.Auth.IssuerURL(), ClientID: cfg.Auth.ClientID,
 			ClientSecret: cfg.Auth.ClientSecret, Scopes: cfg.Auth.Scopes})
